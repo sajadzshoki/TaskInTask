@@ -56,7 +56,8 @@ function taskApiPlugin(): Plugin {
 
 export default defineConfig(({ mode }) => {
   // Make .env.local values visible to the API code running inside Vite.
-  const env = loadEnv(mode, process.cwd(), 'TURSO_')
+  // Only server-side prefixes are listed: they must never reach the browser bundle.
+  const env = loadEnv(mode, process.cwd(), ['TURSO_', 'APP_', 'SESSION_'])
   for (const [key, value] of Object.entries(env)) process.env[key] ??= value
 
   return {

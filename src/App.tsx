@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Task, TaskDraft } from './types'
 import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
+import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
 import { filterByCategory, filterTasks, getOverallProgress } from './taskUtils'
 import { Header } from './components/Header'
@@ -14,6 +15,7 @@ import { PlusIcon, XIcon } from './components/icons'
 
 export default function App() {
   const { theme, toggleTheme } = useTheme()
+  const { logout } = useSession()
   const workspace = useWorkspace()
   const { status, categories, tasks, actionError, dismissActionError } = workspace
 
@@ -111,7 +113,12 @@ export default function App() {
 
   return (
     <div className="app">
-      <Header theme={theme} onToggleTheme={toggleTheme} progress={overallProgress} />
+      <Header
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        progress={overallProgress}
+        onLogout={() => void logout()}
+      />
 
       <main className="app-main">
         {status === 'ready' && (

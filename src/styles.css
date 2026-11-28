@@ -1284,3 +1284,88 @@ textarea:focus-visible {
 .prompt-form .field {
   margin-bottom: 12px;
 }
+
+/* ===== Login ===== */
+
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+  padding: 22px 22px 24px;
+  box-sizing: border-box;
+}
+
+.login-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.login-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.login-message {
+  margin: 0 0 18px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.password-input {
+  position: relative;
+  display: block;
+  /* The password is typed left to right, so the eye icon sits on the right edge. */
+  direction: ltr;
+}
+
+.password-input input {
+  padding-inline-end: 40px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 5px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.password-toggle:hover,
+.password-toggle[aria-pressed='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.login-error {
+  margin: 0 0 14px;
+}
+
+.login-submit {
+  width: 100%;
+  padding: 10px 14px;
+}

@@ -1,14 +1,15 @@
 import type { Theme } from '../storage'
 import { toPersianDigits, type Progress } from '../taskUtils'
-import { MoonIcon, SunIcon } from './icons'
+import { LogoutIcon, MoonIcon, SunIcon } from './icons'
 
 interface HeaderProps {
   theme: Theme
   onToggleTheme: () => void
   progress: Progress
+  onLogout: () => void
 }
 
-export function Header({ theme, onToggleTheme, progress }: HeaderProps) {
+export function Header({ theme, onToggleTheme, progress, onLogout }: HeaderProps) {
   return (
     <header className="app-header">
       <h1 className="app-title">تسک‌های من</h1>
@@ -38,6 +39,10 @@ export function Header({ theme, onToggleTheme, progress }: HeaderProps) {
           }
         >
           {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+        </button>
+        <button type="button" className="button button-secondary button-small" onClick={onLogout}>
+          <LogoutIcon size={14} />
+          <span>خروج</span>
         </button>
       </div>
     </header>
