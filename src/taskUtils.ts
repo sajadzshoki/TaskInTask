@@ -1,4 +1,4 @@
-import type { Task } from './types'
+import { DONE_STATUSES, type Task } from './types'
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
 
@@ -7,11 +7,8 @@ export function toPersianDigits(value: string | number): string {
   return String(value).replace(/[0-9]/g, (digit) => PERSIAN_DIGITS[Number(digit)])
 }
 
-export function createId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+export function isTaskDone(task: Task): boolean {
+  return DONE_STATUSES.includes(task.status)
 }
 
 export interface Progress {
@@ -21,16 +18,14 @@ export interface Progress {
 }
 
 /**
- * Progress of a single task: based on its subtasks, or on its own
- * completion status when it has no subtasks.
+ * Progress of a single task: based on its subtasks, or on its own status
+ * (completed / tested) when it has no subtasks. Nothing propagates between
+ * a task and its subtasks.
  */
 export function getTaskProgress(task: Task): Progress {
   if (task.subtasks.length === 0) {
-    return {
-      completed: task.completed ? 1 : 0,
-      total: 1,
-      percent: task.completed ? 100 : 0,
-    }
+    const done = isTaskDone(task)
+    return { completed: done ? 1 : 0, total: 1, percent: done ? 100 : 0 }
   }
   const completed = task.subtasks.filter((subtask) => subtask.completed).length
   const total = task.subtasks.length
@@ -47,6 +42,12 @@ export function getOverallProgress(tasks: Task[]): Progress {
     total += progress.total
   }
   return { completed, total, percent: total === 0 ? 0 : Math.round((completed / total) * 100) }
+}
+
+/** Keeps tasks in the given category; `null` means "All". */
+export function filterByCategory(tasks: Task[], categoryId: string | null): Task[] {
+  if (categoryId === null) return tasks
+  return tasks.filter((task) => task.categoryId === categoryId)
 }
 
 /** Read-only search across task title, description and subtask titles. */
