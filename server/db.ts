@@ -1,96 +1,80 @@
-import fs from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { createClient, type Client } from '@libsql/client/web'
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS categories (
-  id         TEXT PRIMARY KEY,
-  name       TEXT NOT NULL,
-  color      TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
+/**
+ * Turso (libSQL) connection. The client talks to the database over HTTPS, so
+ * it works in Vercel Functions, where local files would not persist.
+ * Credentials come from environment variables:
+ *   TURSO_DATABASE_URL  e.g. libsql://<database>-<org>.turso.io
+ *   TURSO_AUTH_TOKEN    database token from the Turso dashboard or CLI
+ */
+const SCHEMA: string[] = [
+  `CREATE TABLE IF NOT EXISTS categories (
+     id         TEXT PRIMARY KEY,
+     name       TEXT NOT NULL,
+     color      TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS tasks (
+     id          TEXT PRIMARY KEY,
+     title       TEXT NOT NULL,
+     description TEXT NOT NULL DEFAULT '',
+     priority    TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')),
+     status      TEXT NOT NULL CHECK (status IN
+                   ('not_started', 'prompt_provided', 'prompt_not_provided', 'completed', 'tested')),
+     category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+     created_at  TEXT NOT NULL,
+     updated_at  TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS subtasks (
+     id         TEXT PRIMARY KEY,
+     task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     title      TEXT NOT NULL,
+     completed  INTEGER NOT NULL DEFAULT 0,
+     position   INTEGER NOT NULL,
+     created_at TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS prompts (
+     id         TEXT PRIMARY KEY,
+     task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     title      TEXT NOT NULL DEFAULT '',
+     content    TEXT NOT NULL,
+     position   INTEGER NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`,
+  'CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, position)',
+  'CREATE INDEX IF NOT EXISTS idx_prompts_task ON prompts(task_id, position)',
+  'CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category_id)',
+]
 
-CREATE TABLE IF NOT EXISTS tasks (
-  id          TEXT PRIMARY KEY,
-  title       TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  priority    TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')),
-  status      TEXT NOT NULL CHECK (status IN
-                ('not_started', 'prompt_provided', 'prompt_not_provided', 'completed', 'tested')),
-  category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
-  created_at  TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
-);
+let client: Client | undefined
+let schemaReady: Promise<void> | undefined
 
-CREATE TABLE IF NOT EXISTS subtasks (
-  id         TEXT PRIMARY KEY,
-  task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  title      TEXT NOT NULL,
-  completed  INTEGER NOT NULL DEFAULT 0,
-  position   INTEGER NOT NULL,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS prompts (
-  id         TEXT PRIMARY KEY,
-  task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  title      TEXT NOT NULL DEFAULT '',
-  content    TEXT NOT NULL,
-  position   INTEGER NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, position);
-CREATE INDEX IF NOT EXISTS idx_prompts_task ON prompts(task_id, position);
-CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category_id);
-`
-
-function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[]
-  return columns.some((item) => item.name === column)
+/** Returns the shared client. Reused across requests while the function instance is warm. */
+export function getDb(): Client {
+  if (!client) {
+    const url = process.env.TURSO_DATABASE_URL
+    if (!url) throw new Error('TURSO_DATABASE_URL is not set')
+    client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN })
+  }
+  return client
 }
 
 /**
- * Early versions stored one prompt string on each task. Move any such text
- * into the prompts table, then drop the column. Runs once: afterwards the
- * column no longer exists.
+ * Creates the tables on first use. Every statement is idempotent, so running
+ * this on each cold start is safe. A failure clears the cache so the next
+ * request retries.
  */
-function migrateSinglePrompts(db: DatabaseSync): void {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    db.exec(`
-      INSERT INTO prompts (id, task_id, title, content, position, created_at, updated_at)
-      SELECT lower(hex(randomblob(16))), id, '', prompt, 1, created_at, updated_at
-      FROM tasks
-      WHERE prompt <> ''
-    `)
-    db.exec('ALTER TABLE tasks DROP COLUMN prompt')
-    db.exec('COMMIT')
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
+export function ensureSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = getDb()
+      .batch(SCHEMA, 'write')
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        schemaReady = undefined
+        throw error
+      })
   }
-}
-
-type Cache = { __taskManagerDb?: DatabaseSync }
-
-/**
- * Returns the shared SQLite connection, opening and migrating it on first use.
- * The file defaults to ./data/tasks.db and can be moved with DB_PATH.
- */
-export function getDb(): DatabaseSync {
-  const cache = globalThis as typeof globalThis & Cache
-  if (!cache.__taskManagerDb) {
-    const file = process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'tasks.db')
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    const db = new DatabaseSync(file)
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
-    const hasLegacyPromptColumn = hasColumn(db, 'tasks', 'prompt')
-    db.exec(SCHEMA)
-    if (hasLegacyPromptColumn) migrateSinglePrompts(db)
-    cache.__taskManagerDb = db
-  }
-  return cache.__taskManagerDb
+  return schemaReady
 }

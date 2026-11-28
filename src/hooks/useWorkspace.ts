@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { pickCategoryColor } from '../categoryColors'
-import { importLegacyTasks } from '../legacyImport'
 import type { Category, Task, TaskDraft } from '../types'
 
 export const LOAD_ERROR_MESSAGE = 'اتصال به سرور برقرار نشد.'
@@ -28,8 +27,6 @@ export function useWorkspace() {
   const load = useCallback(async () => {
     setStatus('loading')
     try {
-      // A failed import must not block the app: the old data stays in the browser.
-      await importLegacyTasks().catch(() => undefined)
       const state = await api.loadState()
       setCategories(state.categories)
       setTasks(state.tasks)
