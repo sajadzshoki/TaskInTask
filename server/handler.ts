@@ -1,4 +1,3 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   MAX_CATEGORY_NAME_LENGTH,
   MAX_DESCRIPTION_LENGTH,
@@ -10,7 +9,7 @@ import {
   TASK_STATUSES,
   type Priority,
   type TaskStatus,
-} from '../shared/model.js'
+} from '../shared/model'
 import {
   createCategory,
   createSubtask,
@@ -32,8 +31,8 @@ import {
   type PromptPatch,
   type SubtaskPatch,
   type TaskPatch,
-} from './repository.js'
-import { ApiError } from './errors.js'
+} from './repository'
+import { ApiError } from './errors'
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
@@ -246,60 +245,59 @@ function created(data: unknown): RouteResult {
 
 const noContent: RouteResult = { status: 204 }
 
-function route(method: string, parts: string[], body: Body): RouteResult {
+async function route(method: string, parts: string[], body: Body): Promise<RouteResult> {
   const [resource, resourceId, child] = parts
 
   if (method === 'GET' && resource === 'state' && parts.length === 1) {
-    return ok(getState())
+    return ok(await getState())
   }
 
   if (resource === 'categories' && parts.length === 1 && method === 'POST') {
-    return created(createCategory(parseCategoryCreate(body)))
+    return created(await createCategory(parseCategoryCreate(body)))
   }
   if (resource === 'categories' && parts.length === 2) {
     const categoryId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(updateCategory(categoryId, parseCategoryPatch(body)))
+    if (method === 'PATCH') return ok(await updateCategory(categoryId, parseCategoryPatch(body)))
     if (method === 'DELETE') {
-      deleteCategory(categoryId)
+      await deleteCategory(categoryId)
       return noContent
     }
   }
 
   if (resource === 'tasks' && parts.length === 1 && method === 'POST') {
-    return created(createTask(parseTaskCreate(body)))
+    return created(await createTask(parseTaskCreate(body)))
   }
   if (resource === 'tasks' && parts.length === 2) {
     const taskId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(updateTask(taskId, parseTaskPatch(body)))
+    if (method === 'PATCH') return ok(await updateTask(taskId, parseTaskPatch(body)))
     if (method === 'DELETE') {
-      deleteTask(taskId)
+      await deleteTask(taskId)
       return noContent
     }
   }
   if (resource === 'tasks' && parts.length === 3 && child === 'subtasks' && method === 'POST') {
     const taskId = id(resourceId, 'invalid_id')
-    return created(createSubtask(taskId, parseSubtaskTitle(body.title)))
+    return created(await createSubtask(taskId, parseSubtaskTitle(body.title)))
   }
-
   if (resource === 'tasks' && parts.length === 3 && child === 'prompts' && method === 'POST') {
     const taskId = id(resourceId, 'invalid_id')
-    return created(createPrompt(taskId, parsePromptCreate(body)))
+    return created(await createPrompt(taskId, parsePromptCreate(body)))
   }
 
   if (resource === 'prompts' && parts.length === 2) {
     const promptId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(updatePrompt(promptId, parsePromptPatch(body)))
-    if (method === 'DELETE') return ok(deletePrompt(promptId))
+    if (method === 'PATCH') return ok(await updatePrompt(promptId, parsePromptPatch(body)))
+    if (method === 'DELETE') return ok(await deletePrompt(promptId))
   }
 
   if (resource === 'subtasks' && parts.length === 2) {
     const subtaskId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(updateSubtask(subtaskId, parseSubtaskPatch(body)))
-    if (method === 'DELETE') return ok(deleteSubtask(subtaskId))
+    if (method === 'PATCH') return ok(await updateSubtask(subtaskId, parseSubtaskPatch(body)))
+    if (method === 'DELETE') return ok(await deleteSubtask(subtaskId))
   }
 
   if (resource === 'import' && parts.length === 1 && method === 'POST') {
-    importData(parseImport(body))
+    await importData(parseImport(body))
     return ok({ ok: true })
   }
 
@@ -308,52 +306,51 @@ function route(method: string, parts: string[], body: Body): RouteResult {
 
 // ----- HTTP plumbing -----
 
-function sendJson(res: ServerResponse, status: number, data?: unknown): void {
-  if (status === 204 || data === undefined) {
-    res.statusCode = status
-    res.end()
-    return
-  }
-  const payload = JSON.stringify(data)
-  res.statusCode = status
-  res.setHeader('Content-Type', 'application/json; charset=utf-8')
-  res.setHeader('Cache-Control', 'no-store')
-  res.end(payload)
+const JSON_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Cache-Control': 'no-store',
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const chunk of req) {
-    const buffer = chunk as Buffer
-    size += buffer.length
-    if (size > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large')
-    chunks.push(buffer)
-  }
-  if (size === 0) return {}
+function jsonResponse(status: number, data?: unknown): Response {
+  if (status === 204 || data === undefined) return new Response(null, { status })
+  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS })
+}
+
+/** Reads the JSON body. An empty body counts as {}. Malformed JSON is rejected. */
+async function readJsonBody(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get('content-length') ?? 0)
+  if (declared > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large')
+
+  const text = await request.text()
+  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large')
+  if (text === '') return {}
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return JSON.parse(text)
   } catch {
     throw invalid('invalid_json')
   }
 }
 
+/** Path segments below /api, e.g. "/api/tasks/abc/prompts" -> ["tasks", "abc", "prompts"]. */
+function apiSegments(request: Request): string[] {
+  const segments = new URL(request.url).pathname.split('/').filter(Boolean)
+  if (segments[0] === 'api') segments.shift()
+  return segments
+}
+
 /** Handles every request under /api. Responses are always JSON. */
-export async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleRequest(request: Request): Promise<Response> {
   try {
-    const method = req.method ?? 'GET'
-    const url = new URL(req.url ?? '/', 'http://localhost')
-    const parts = url.pathname.split('/').filter(Boolean).slice(1) // drop "api"
+    const method = request.method
     const body =
-      method === 'POST' || method === 'PATCH' ? asObject(await readJsonBody(req)) : {}
-    const result = route(method, parts, body)
-    sendJson(res, result.status, result.data)
+      method === 'POST' || method === 'PATCH' ? asObject(await readJsonBody(request)) : {}
+    const result = await route(method, apiSegments(request), body)
+    return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {
-      sendJson(res, error.status, { error: error.code })
-    } else {
-      console.error('[api] unexpected error:', error)
-      sendJson(res, 500, { error: 'server_error' })
+      return jsonResponse(error.status, { error: error.code })
     }
+    console.error('[api] unexpected error:', error)
+    return jsonResponse(500, { error: 'server_error' })
   }
 }
