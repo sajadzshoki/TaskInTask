@@ -67,11 +67,14 @@ npm start          # http://localhost:3000  (رابط + API روی یک پورت
 | PATCH | `/api/categories/:id` | تغییر نام یا رنگ |
 | DELETE | `/api/categories/:id` | حذف دسته (تسک‌ها بدون دسته می‌شوند) |
 | POST | `/api/tasks` | ساخت تسک |
-| PATCH | `/api/tasks/:id` | ویرایش تسک (از جمله `status`، `prompt`، `categoryId`) |
+| PATCH | `/api/tasks/:id` | ویرایش تسک (از جمله `status` و `categoryId`) |
 | DELETE | `/api/tasks/:id` | حذف تسک و زیرتسک‌هایش |
 | POST | `/api/tasks/:id/subtasks` | افزودن زیرتسک |
 | PATCH | `/api/subtasks/:id` | تغییر عنوان یا وضعیت انجام |
 | DELETE | `/api/subtasks/:id` | حذف زیرتسک |
+| POST | `/api/tasks/:id/prompts` | افزودن پرامپت به تسک (`title` اختیاری، `content`) |
+| PATCH | `/api/prompts/:id` | ویرایش عنوان یا متن پرامپت |
+| DELETE | `/api/prompts/:id` | حذف پرامپت |
 
 ## ساختار پروژه
 

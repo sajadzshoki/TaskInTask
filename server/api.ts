@@ -3,6 +3,7 @@ import {
   MAX_CATEGORY_NAME_LENGTH,
   MAX_DESCRIPTION_LENGTH,
   MAX_PROMPT_LENGTH,
+  MAX_PROMPT_TITLE_LENGTH,
   MAX_SUBTASK_TITLE_LENGTH,
   MAX_TITLE_LENGTH,
   PRIORITIES,
@@ -23,7 +24,12 @@ import {
   updateSubtask,
   updateTask,
   type CategoryPatch,
+  createPrompt,
+  deletePrompt,
+  updatePrompt,
   type ImportPayload,
+  type PromptInput,
+  type PromptPatch,
   type SubtaskPatch,
   type TaskPatch,
 } from './repository.js'
@@ -103,8 +109,14 @@ function field<T>(body: Body, key: string, parse: (value: unknown) => T): T | un
 const parseTitle = (value: unknown) => text(value, 'invalid_title', MAX_TITLE_LENGTH)
 const parseDescription = (value: unknown) =>
   text(value, 'invalid_description', MAX_DESCRIPTION_LENGTH, { allowEmpty: true })
-const parsePrompt = (value: unknown) =>
-  text(value, 'invalid_prompt', MAX_PROMPT_LENGTH, { trim: false, allowEmpty: true })
+const parsePromptTitle = (value: unknown) =>
+  text(value, 'invalid_title', MAX_PROMPT_TITLE_LENGTH, { allowEmpty: true })
+/** Content must contain something; the stored text keeps its original whitespace. */
+const parsePromptContent = (value: unknown) => {
+  const content = text(value, 'invalid_content', MAX_PROMPT_LENGTH, { trim: false })
+  if (content.trim() === '') throw invalid('invalid_content')
+  return content
+}
 const parsePriority = (value: unknown): Priority => oneOf(value, PRIORITIES, 'invalid_priority')
 const parseStatus = (value: unknown): TaskStatus => oneOf(value, TASK_STATUSES, 'invalid_status')
 const parseCategoryId = (value: unknown) => nullableId(value, 'invalid_category')
@@ -124,11 +136,24 @@ function parseCategoryPatch(body: Body): CategoryPatch {
   }
 }
 
+function parsePromptCreate(body: Body): PromptInput {
+  return {
+    title: field(body, 'title', parsePromptTitle) ?? '',
+    content: parsePromptContent(body.content),
+  }
+}
+
+function parsePromptPatch(body: Body): PromptPatch {
+  return {
+    title: field(body, 'title', parsePromptTitle),
+    content: field(body, 'content', parsePromptContent),
+  }
+}
+
 function parseTaskCreate(body: Body) {
   return {
     title: parseTitle(body.title),
     description: field(body, 'description', parseDescription) ?? '',
-    prompt: field(body, 'prompt', parsePrompt) ?? '',
     priority: field(body, 'priority', parsePriority) ?? 'medium',
     status: field(body, 'status', parseStatus) ?? 'not_started',
     categoryId: field(body, 'categoryId', parseCategoryId) ?? null,
@@ -139,7 +164,6 @@ function parseTaskPatch(body: Body): TaskPatch {
   return {
     title: field(body, 'title', parseTitle),
     description: field(body, 'description', parseDescription),
-    prompt: field(body, 'prompt', parsePrompt),
     priority: field(body, 'priority', parsePriority),
     status: field(body, 'status', parseStatus),
     categoryId: field(body, 'categoryId', parseCategoryId),
@@ -175,11 +199,11 @@ function parseImport(body: Body): ImportPayload {
   const tasks = rawTasks.map((raw) => {
     const task = asObject(raw)
     const subtasks = Array.isArray(task.subtasks) ? task.subtasks : []
+    const prompts = Array.isArray(task.prompts) ? task.prompts : []
     return {
       id: id(task.id, 'invalid_id'),
       title: parseTitle(task.title),
       description: parseDescription(task.description ?? ''),
-      prompt: parsePrompt(task.prompt ?? ''),
       priority: parsePriority(task.priority),
       status: parseStatus(task.status),
       categoryId: task.categoryId === undefined ? null : parseCategoryId(task.categoryId),
@@ -192,6 +216,16 @@ function parseImport(body: Body): ImportPayload {
           id: id(subtask.id, 'invalid_id'),
           title: parseSubtaskTitle(subtask.title),
           completed: subtask.completed,
+        }
+      }),
+      prompts: prompts.map((rawPrompt) => {
+        const prompt = asObject(rawPrompt)
+        return {
+          id: id(prompt.id, 'invalid_id'),
+          title: parsePromptTitle(prompt.title ?? ''),
+          content: parsePromptContent(prompt.content),
+          createdAt: isoDate(prompt.createdAt),
+          updatedAt: isoDate(prompt.updatedAt),
         }
       }),
     }
@@ -245,6 +279,17 @@ function route(method: string, parts: string[], body: Body): RouteResult {
   if (resource === 'tasks' && parts.length === 3 && child === 'subtasks' && method === 'POST') {
     const taskId = id(resourceId, 'invalid_id')
     return created(createSubtask(taskId, parseSubtaskTitle(body.title)))
+  }
+
+  if (resource === 'tasks' && parts.length === 3 && child === 'prompts' && method === 'POST') {
+    const taskId = id(resourceId, 'invalid_id')
+    return created(createPrompt(taskId, parsePromptCreate(body)))
+  }
+
+  if (resource === 'prompts' && parts.length === 2) {
+    const promptId = id(resourceId, 'invalid_id')
+    if (method === 'PATCH') return ok(updatePrompt(promptId, parsePromptPatch(body)))
+    if (method === 'DELETE') return ok(deletePrompt(promptId))
   }
 
   if (resource === 'subtasks' && parts.length === 2) {

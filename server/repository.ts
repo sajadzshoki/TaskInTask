@@ -3,6 +3,7 @@ import type {
   AppState,
   Category,
   Priority,
+  Prompt,
   Subtask,
   Task,
   TaskDraft,
@@ -25,7 +26,6 @@ interface TaskRow {
   id: string
   title: string
   description: string
-  prompt: string
   priority: Priority
   status: TaskStatus
   category_id: string | null
@@ -42,6 +42,16 @@ interface SubtaskRow {
   created_at: string
 }
 
+interface PromptRow {
+  id: string
+  task_id: string
+  title: string
+  content: string
+  position: number
+  created_at: string
+  updated_at: string
+}
+
 export interface CategoryInput {
   name: string
   color: string
@@ -49,16 +59,21 @@ export interface CategoryInput {
 
 export type CategoryPatch = Partial<CategoryInput>
 
-export interface TaskInput extends TaskDraft {
-  prompt: string
-}
+export type TaskInput = TaskDraft
 
-export type TaskPatch = Partial<TaskDraft> & { prompt?: string }
+export type TaskPatch = Partial<TaskDraft>
 
 export interface SubtaskPatch {
   title?: string
   completed?: boolean
 }
+
+export interface PromptInput {
+  title: string
+  content: string
+}
+
+export type PromptPatch = Partial<PromptInput>
 
 /** Full records (with ids and timestamps) used for the one-time local import. */
 export interface ImportPayload {
@@ -82,18 +97,28 @@ function toSubtask(row: SubtaskRow): Subtask {
   return { id: row.id, title: row.title, completed: row.completed === 1 }
 }
 
-function toTask(row: TaskRow, subtasks: Subtask[]): Task {
+function toPrompt(row: PromptRow): Prompt {
+  return {
+    id: row.id,
+    title: row.title,
+    content: row.content,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function toTask(row: TaskRow, subtasks: Subtask[], prompts: Prompt[]): Task {
   return {
     id: row.id,
     title: row.title,
     description: row.description,
-    prompt: row.prompt,
     priority: row.priority,
     status: row.status,
     categoryId: row.category_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     subtasks,
+    prompts,
   }
 }
 
@@ -101,7 +126,7 @@ function notFound(): ApiError {
   return new ApiError(404, 'not_found')
 }
 
-function exists(table: 'categories' | 'tasks' | 'subtasks', id: string): boolean {
+function exists(table: 'categories' | 'tasks' | 'subtasks' | 'prompts', id: string): boolean {
   const row = getDb().prepare(`SELECT 1 AS found FROM ${table} WHERE id = ?`).get(id)
   return row !== undefined
 }
@@ -114,7 +139,7 @@ function assertCategoryExists(categoryId: string | null): void {
 
 /** Updates only the fields that are defined. Keys are internal column names. */
 function updateRow(
-  table: 'categories' | 'tasks' | 'subtasks',
+  table: 'categories' | 'tasks' | 'subtasks' | 'prompts',
   id: string,
   changes: Record<string, Param | undefined>,
 ): void {
@@ -128,7 +153,7 @@ function updateRow(
     .run(...entries.map(([, value]) => value), id)
 }
 
-/** Loads tasks with their subtasks: all tasks (newest first) or a single one. */
+/** Loads tasks with their subtasks and prompts: all tasks (newest first) or a single one. */
 function fetchTasks(taskId?: string): Task[] {
   const db = getDb()
   const taskRows = (
@@ -145,13 +170,29 @@ function fetchTasks(taskId?: string): Task[] {
       : db.prepare('SELECT * FROM subtasks WHERE task_id = ? ORDER BY position ASC, rowid ASC').all(taskId)
   ) as unknown as SubtaskRow[]
 
+  const promptRows = (
+    taskId === undefined
+      ? db.prepare('SELECT * FROM prompts ORDER BY position ASC, rowid ASC').all()
+      : db.prepare('SELECT * FROM prompts WHERE task_id = ? ORDER BY position ASC, rowid ASC').all(taskId)
+  ) as unknown as PromptRow[]
+
   const subtasksByTask = new Map<string, Subtask[]>()
   for (const row of subtaskRows) {
     const list = subtasksByTask.get(row.task_id) ?? []
     list.push(toSubtask(row))
     subtasksByTask.set(row.task_id, list)
   }
-  return taskRows.map((row) => toTask(row, subtasksByTask.get(row.id) ?? []))
+
+  const promptsByTask = new Map<string, Prompt[]>()
+  for (const row of promptRows) {
+    const list = promptsByTask.get(row.task_id) ?? []
+    list.push(toPrompt(row))
+    promptsByTask.set(row.task_id, list)
+  }
+
+  return taskRows.map((row) =>
+    toTask(row, subtasksByTask.get(row.id) ?? [], promptsByTask.get(row.id) ?? []),
+  )
 }
 
 function getTaskOrThrow(taskId: string): Task {
@@ -162,6 +203,14 @@ function getTaskOrThrow(taskId: string): Task {
 
 function touchTask(taskId: string): void {
   getDb().prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(now(), taskId)
+}
+
+function taskIdOfRow(table: 'subtasks' | 'prompts', id: string): string {
+  const row = getDb().prepare(`SELECT task_id FROM ${table} WHERE id = ?`).get(id) as
+    | { task_id: string }
+    | undefined
+  if (!row) throw notFound()
+  return row.task_id
 }
 
 export function getState(): AppState {
@@ -206,14 +255,13 @@ export function createTask(input: TaskInput): Task {
   const timestamp = now()
   getDb()
     .prepare(
-      `INSERT INTO tasks (id, title, description, prompt, priority, status, category_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, title, description, priority, status, category_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
       input.title,
       input.description,
-      input.prompt,
       input.priority,
       input.status,
       input.categoryId,
@@ -229,7 +277,6 @@ export function updateTask(id: string, patch: TaskPatch): Task {
   updateRow('tasks', id, {
     title: patch.title,
     description: patch.description,
-    prompt: patch.prompt,
     priority: patch.priority,
     status: patch.status,
     category_id: patch.categoryId,
@@ -238,7 +285,7 @@ export function updateTask(id: string, patch: TaskPatch): Task {
   return getTaskOrThrow(id)
 }
 
-/** Deletes the task and its subtasks (ON DELETE CASCADE). */
+/** Deletes the task with its subtasks and prompts (ON DELETE CASCADE). */
 export function deleteTask(id: string): void {
   if (!exists('tasks', id)) throw notFound()
   getDb().prepare('DELETE FROM tasks WHERE id = ?').run(id)
@@ -260,26 +307,56 @@ export function createSubtask(taskId: string, title: string): Task {
 
 /** Returns the parent task so the client can refresh it in one step. */
 export function updateSubtask(id: string, patch: SubtaskPatch): Task {
-  const row = getDb().prepare('SELECT task_id FROM subtasks WHERE id = ?').get(id) as
-    | { task_id: string }
-    | undefined
-  if (!row) throw notFound()
+  const taskId = taskIdOfRow('subtasks', id)
   updateRow('subtasks', id, {
     title: patch.title,
     completed: patch.completed === undefined ? undefined : patch.completed ? 1 : 0,
   })
-  touchTask(row.task_id)
-  return getTaskOrThrow(row.task_id)
+  touchTask(taskId)
+  return getTaskOrThrow(taskId)
 }
 
 export function deleteSubtask(id: string): Task {
-  const row = getDb().prepare('SELECT task_id FROM subtasks WHERE id = ?').get(id) as
-    | { task_id: string }
-    | undefined
-  if (!row) throw notFound()
+  const taskId = taskIdOfRow('subtasks', id)
   getDb().prepare('DELETE FROM subtasks WHERE id = ?').run(id)
-  touchTask(row.task_id)
-  return getTaskOrThrow(row.task_id)
+  touchTask(taskId)
+  return getTaskOrThrow(taskId)
+}
+
+// ----- Prompts -----
+
+export function createPrompt(taskId: string, input: PromptInput): Task {
+  if (!exists('tasks', taskId)) throw notFound()
+  const next = getDb()
+    .prepare('SELECT COALESCE(MAX(position), 0) + 1 AS next FROM prompts WHERE task_id = ?')
+    .get(taskId) as unknown as { next: number }
+  const timestamp = now()
+  getDb()
+    .prepare(
+      `INSERT INTO prompts (id, task_id, title, content, position, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(randomUUID(), taskId, input.title, input.content, next.next, timestamp, timestamp)
+  touchTask(taskId)
+  return getTaskOrThrow(taskId)
+}
+
+export function updatePrompt(id: string, patch: PromptPatch): Task {
+  const taskId = taskIdOfRow('prompts', id)
+  updateRow('prompts', id, {
+    title: patch.title,
+    content: patch.content,
+    updated_at: now(),
+  })
+  touchTask(taskId)
+  return getTaskOrThrow(taskId)
+}
+
+export function deletePrompt(id: string): Task {
+  const taskId = taskIdOfRow('prompts', id)
+  getDb().prepare('DELETE FROM prompts WHERE id = ?').run(id)
+  touchTask(taskId)
+  return getTaskOrThrow(taskId)
 }
 
 // ----- Import -----
@@ -301,13 +378,12 @@ export function importData(payload: ImportPayload): void {
       const categoryId =
         task.categoryId !== null && exists('categories', task.categoryId) ? task.categoryId : null
       db.prepare(
-        `INSERT OR IGNORE INTO tasks (id, title, description, prompt, priority, status, category_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO tasks (id, title, description, priority, status, category_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         task.id,
         task.title,
         task.description,
-        task.prompt,
         task.priority,
         task.status,
         categoryId,
@@ -318,6 +394,12 @@ export function importData(payload: ImportPayload): void {
         db.prepare(
           'INSERT OR IGNORE INTO subtasks (id, task_id, title, completed, position, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         ).run(subtask.id, task.id, subtask.title, subtask.completed ? 1 : 0, index + 1, task.createdAt)
+      })
+      task.prompts.forEach((prompt, index) => {
+        db.prepare(
+          `INSERT OR IGNORE INTO prompts (id, task_id, title, content, position, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(prompt.id, task.id, prompt.title, prompt.content, index + 1, prompt.createdAt, prompt.updatedAt)
       })
     }
     db.exec('COMMIT')

@@ -53,7 +53,7 @@ export const api = {
   deleteCategory: (id: string) => request<void>('DELETE', `/categories/${segment(id)}`),
 
   createTask: (draft: TaskDraft) => request<Task>('POST', '/tasks', draft),
-  updateTask: (id: string, patch: Partial<TaskDraft> & { prompt?: string }) =>
+  updateTask: (id: string, patch: Partial<TaskDraft>) =>
     request<Task>('PATCH', `/tasks/${segment(id)}`, patch),
   deleteTask: (id: string) => request<void>('DELETE', `/tasks/${segment(id)}`),
 
@@ -62,6 +62,12 @@ export const api = {
   updateSubtask: (id: string, patch: { title?: string; completed?: boolean }) =>
     request<Task>('PATCH', `/subtasks/${segment(id)}`, patch),
   deleteSubtask: (id: string) => request<Task>('DELETE', `/subtasks/${segment(id)}`),
+
+  createPrompt: (taskId: string, input: { title: string; content: string }) =>
+    request<Task>('POST', `/tasks/${segment(taskId)}/prompts`, input),
+  updatePrompt: (id: string, patch: { title?: string; content?: string }) =>
+    request<Task>('PATCH', `/prompts/${segment(id)}`, patch),
+  deletePrompt: (id: string) => request<Task>('DELETE', `/prompts/${segment(id)}`),
 
   importData: (payload: { categories: Category[]; tasks: Task[] }) =>
     request<{ ok: true }>('POST', '/import', payload),

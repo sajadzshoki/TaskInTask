@@ -18,6 +18,7 @@ export const DONE_STATUSES: readonly TaskStatus[] = ['completed', 'tested']
 export const MAX_TITLE_LENGTH = 200
 export const MAX_DESCRIPTION_LENGTH = 2000
 export const MAX_PROMPT_LENGTH = 50000
+export const MAX_PROMPT_TITLE_LENGTH = 120
 export const MAX_CATEGORY_NAME_LENGTH = 60
 export const MAX_SUBTASK_TITLE_LENGTH = 200
 
@@ -36,17 +37,27 @@ export interface Subtask {
   completed: boolean
 }
 
+/** A saved prompt. A task can have any number of them. */
+export interface Prompt {
+  id: string
+  /** Optional; empty string when not given. */
+  title: string
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Task {
   id: string
   title: string
   description: string
-  prompt: string
   priority: Priority
   status: TaskStatus
   categoryId: string | null
   createdAt: string
   updatedAt: string
   subtasks: Subtask[]
+  prompts: Prompt[]
 }
 
 export interface AppState {

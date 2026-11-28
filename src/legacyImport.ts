@@ -51,13 +51,13 @@ function toTask(legacy: LegacyTask): Task {
     id: legacy.id,
     title: legacy.title,
     description: legacy.description,
-    prompt: '',
     priority: legacy.priority,
     status: legacy.completed ? 'completed' : 'not_started',
     categoryId: null,
     createdAt: new Date(legacy.createdAt).toISOString(),
     updatedAt: new Date(legacy.updatedAt).toISOString(),
     subtasks: legacy.subtasks.map(({ id, title, completed }) => ({ id, title, completed })),
+    prompts: [],
   }
 }
 

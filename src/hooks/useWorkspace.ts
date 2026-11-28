@@ -71,7 +71,7 @@ export function useWorkspace() {
   )
 
   const updateTask = useCallback(
-    (id: string, patch: Partial<TaskDraft> & { prompt?: string }) =>
+    (id: string, patch: Partial<TaskDraft>) =>
       run(async () => {
         const task = await api.updateTask(id, patch)
         setTasks((prev) => prev.map((item) => (item.id === id ? task : item)))
@@ -112,6 +112,35 @@ export function useWorkspace() {
     (taskId: string, subtaskId: string) =>
       run(async () => {
         const task = await api.deleteSubtask(subtaskId)
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
+  // ----- Prompts (each change returns the parent task) -----
+
+  const createPrompt = useCallback(
+    (taskId: string, input: { title: string; content: string }) =>
+      run(async () => {
+        const task = await api.createPrompt(taskId, input)
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
+  const updatePrompt = useCallback(
+    (taskId: string, promptId: string, patch: { title?: string; content?: string }) =>
+      run(async () => {
+        const task = await api.updatePrompt(promptId, patch)
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
+  const deletePrompt = useCallback(
+    (taskId: string, promptId: string) =>
+      run(async () => {
+        const task = await api.deletePrompt(promptId)
         setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
       }),
     [run],
@@ -164,6 +193,9 @@ export function useWorkspace() {
     createSubtask,
     updateSubtask,
     deleteSubtask,
+    createPrompt,
+    updatePrompt,
+    deletePrompt,
     createCategory,
     updateCategory,
     deleteCategory,

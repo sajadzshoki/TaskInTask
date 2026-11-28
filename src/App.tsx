@@ -92,7 +92,11 @@ export default function App() {
             onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
             onEdit={() => setTaskModal({ task })}
             onDelete={() => void workspace.deleteTask(task.id)}
-            onSavePrompt={(prompt) => void workspace.updateTask(task.id, { prompt })}
+            onAddPrompt={(title, content) => workspace.createPrompt(task.id, { title, content })}
+            onUpdatePrompt={(promptId, title, content) =>
+              workspace.updatePrompt(task.id, promptId, { title, content })
+            }
+            onDeletePrompt={(promptId) => void workspace.deletePrompt(task.id, promptId)}
             onAddSubtask={(title) => void workspace.createSubtask(task.id, title)}
             onToggleSubtask={(subtaskId, completed) =>
               void workspace.updateSubtask(task.id, subtaskId, { completed })

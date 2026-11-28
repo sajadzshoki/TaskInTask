@@ -3,7 +3,7 @@ import type { Category, Task, TaskStatus } from '../types'
 import { getTaskProgress, isTaskDone } from '../taskUtils'
 import { PriorityBadge } from './PriorityBadge'
 import { ProgressBar } from './ProgressBar'
-import { PromptEditor } from './PromptEditor'
+import { PromptList } from './PromptList'
 import { StatusSelect } from './StatusSelect'
 import { SubtaskItem } from './SubtaskItem'
 import { ChevronDownIcon, EditIcon, PlusIcon, TrashIcon } from './icons'
@@ -14,7 +14,9 @@ interface TaskItemProps {
   onStatusChange: (status: TaskStatus) => void
   onEdit: () => void
   onDelete: () => void
-  onSavePrompt: (prompt: string) => void
+  onAddPrompt: (title: string, content: string) => Promise<boolean>
+  onUpdatePrompt: (promptId: string, title: string, content: string) => Promise<boolean>
+  onDeletePrompt: (promptId: string) => void
   onAddSubtask: (title: string) => void
   onToggleSubtask: (subtaskId: string, completed: boolean) => void
   onEditSubtask: (subtaskId: string, title: string) => void
@@ -27,7 +29,9 @@ export function TaskItem({
   onStatusChange,
   onEdit,
   onDelete,
-  onSavePrompt,
+  onAddPrompt,
+  onUpdatePrompt,
+  onDeletePrompt,
   onAddSubtask,
   onToggleSubtask,
   onEditSubtask,
@@ -120,7 +124,12 @@ export function TaskItem({
             <p className="task-description task-description-empty">بدون توضیحات</p>
           )}
 
-          <PromptEditor prompt={task.prompt} onSave={onSavePrompt} />
+          <PromptList
+          prompts={task.prompts}
+          onAdd={onAddPrompt}
+          onUpdate={onUpdatePrompt}
+          onDelete={onDeletePrompt}
+        />
 
           <p className="subsection-title">زیرتسک‌ها</p>
           {task.subtasks.length > 0 && (
