@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type MouseEvent } from 'react'
 import type { Category, Task, TaskStatus } from '../types'
 import { getTaskProgress, isTaskDone } from '../taskUtils'
 import { PriorityBadge } from './PriorityBadge'
@@ -38,6 +38,15 @@ export function TaskItem({
   const progress = getTaskProgress(task)
   const done = isTaskDone(task)
 
+  /** Clicking the card's empty space or text toggles the details. Controls and the open panel are excluded. */
+  const handleCardClick = (event: MouseEvent<HTMLLIElement>) => {
+    const target = event.target as Element
+    if (target.closest('button, a, input, select, textarea, label, .status-control, .task-details')) return
+    // Don't collapse while the user is selecting text.
+    if (window.getSelection()?.toString()) return
+    setExpanded((value) => !value)
+  }
+
   const submitNewSubtask = () => {
     const title = newSubtask.trim()
     if (!title) return
@@ -47,7 +56,7 @@ export function TaskItem({
   }
 
   return (
-    <li className={`task-item${done ? ' task-done' : ''}`}>
+    <li className={`task-item${done ? ' task-done' : ''}`} onClick={handleCardClick}>
       <div className="task-main">
         <div className="task-content">
           <div className="task-row">
@@ -103,50 +112,52 @@ export function TaskItem({
       </div>
 
       {/* Kept mounted while collapsed so an unsaved prompt draft is not lost. */}
-      <div className="task-details" hidden={!expanded}>
-        {task.description ? (
-          <p className="task-description">{task.description}</p>
-        ) : (
-          <p className="task-description task-description-empty">بدون توضیحات</p>
-        )}
+      <div className={`task-details${expanded ? ' is-open' : ''}`} inert={!expanded}>
+        <div className="task-details-inner">
+          {task.description ? (
+            <p className="task-description">{task.description}</p>
+          ) : (
+            <p className="task-description task-description-empty">بدون توضیحات</p>
+          )}
 
-        <PromptEditor prompt={task.prompt} onSave={onSavePrompt} />
+          <PromptEditor prompt={task.prompt} onSave={onSavePrompt} />
 
-        <p className="subsection-title">زیرتسک‌ها</p>
-        {task.subtasks.length > 0 && (
-          <ul className="subtask-list">
-            {task.subtasks.map((subtask) => (
-              <SubtaskItem
-                key={subtask.id}
-                subtask={subtask}
-                onToggle={() => onToggleSubtask(subtask.id, !subtask.completed)}
-                onEdit={(title) => onEditSubtask(subtask.id, title)}
-                onDelete={() => onDeleteSubtask(subtask.id)}
-              />
-            ))}
-          </ul>
-        )}
+          <p className="subsection-title">زیرتسک‌ها</p>
+          {task.subtasks.length > 0 && (
+            <ul className="subtask-list">
+              {task.subtasks.map((subtask) => (
+                <SubtaskItem
+                  key={subtask.id}
+                  subtask={subtask}
+                  onToggle={() => onToggleSubtask(subtask.id, !subtask.completed)}
+                  onEdit={(title) => onEditSubtask(subtask.id, title)}
+                  onDelete={() => onDeleteSubtask(subtask.id)}
+                />
+              ))}
+            </ul>
+          )}
 
-        <div className="subtask-add">
-          <PlusIcon size={14} />
-          <input
-            type="text"
-            placeholder="افزودن زیرتسک..."
-            value={newSubtask}
-            onChange={(event) => setNewSubtask(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') submitNewSubtask()
-            }}
-            aria-label={`افزودن زیرتسک به «${task.title}»`}
-          />
-          <button
-            type="button"
-            className="button button-small"
-            onClick={submitNewSubtask}
-            disabled={newSubtask.trim() === ''}
-          >
-            افزودن
-          </button>
+          <div className="subtask-add">
+            <PlusIcon size={14} />
+            <input
+              type="text"
+              placeholder="افزودن زیرتسک..."
+              value={newSubtask}
+              onChange={(event) => setNewSubtask(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') submitNewSubtask()
+              }}
+              aria-label={`افزودن زیرتسک به «${task.title}»`}
+            />
+            <button
+              type="button"
+              className="button button-small"
+              onClick={submitNewSubtask}
+              disabled={newSubtask.trim() === ''}
+            >
+              افزودن
+            </button>
+        </div>
         </div>
       </div>
     </li>
