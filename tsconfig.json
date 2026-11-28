@@ -12,7 +12,8 @@
     "isolatedModules": true,
     "useDefineForClassFields": true,
     "skipLibCheck": true,
+    "types": [],
     "noEmit": true
   },
-  "include": ["src"]
+  "include": ["src", "shared"]
 }

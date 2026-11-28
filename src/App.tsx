@@ -1,58 +1,108 @@
 import { useMemo, useState } from 'react'
 import type { Task, TaskDraft } from './types'
-import { useTasks } from './hooks/useTasks'
+import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
 import { useTheme } from './hooks/useTheme'
-import { filterTasks, getOverallProgress } from './taskUtils'
+import { filterByCategory, filterTasks, getOverallProgress } from './taskUtils'
 import { Header } from './components/Header'
 import { SearchBar } from './components/SearchBar'
+import { CategoryBar } from './components/CategoryBar'
+import { CategoryManagerModal } from './components/CategoryManagerModal'
 import { TaskItem } from './components/TaskItem'
 import { TaskFormModal } from './components/TaskFormModal'
 import { EmptyState } from './components/EmptyState'
-import { PlusIcon } from './components/icons'
+import { PlusIcon, XIcon } from './components/icons'
 
 export default function App() {
   const { theme, toggleTheme } = useTheme()
-  const {
-    tasks,
-    addTask,
-    updateTask,
-    deleteTask,
-    toggleTask,
-    addSubtask,
-    updateSubtask,
-    deleteSubtask,
-    toggleSubtask,
-  } = useTasks()
+  const workspace = useWorkspace()
+  const { status, categories, tasks, actionError, dismissActionError } = workspace
 
   const [query, setQuery] = useState('')
-  const [modalOpen, setModalOpen] = useState(false)
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  /** `null` = modal closed; `{ task: null }` = creating; otherwise editing. */
+  const [taskModal, setTaskModal] = useState<{ task: Task | null } | null>(null)
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
 
-  const visibleTasks = useMemo(() => filterTasks(tasks, query), [tasks, query])
+  // If the selected category was deleted, fall back to "All".
+  const activeCategoryId = categories.some((c) => c.id === selectedCategoryId)
+    ? selectedCategoryId
+    : null
+
+  const categoryById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
+  )
+  const visibleTasks = useMemo(
+    () => filterTasks(filterByCategory(tasks, activeCategoryId), query),
+    [tasks, activeCategoryId, query],
+  )
   const overallProgress = useMemo(() => getOverallProgress(tasks), [tasks])
 
-  const openCreateModal = () => {
-    setEditingTask(null)
-    setModalOpen(true)
+  const closeTaskModal = () => setTaskModal(null)
+
+  const handleTaskSubmit = async (draft: TaskDraft): Promise<boolean> => {
+    const ok = taskModal?.task
+      ? await workspace.updateTask(taskModal.task.id, draft)
+      : await workspace.createTask(draft)
+    if (ok) closeTaskModal()
+    return ok
   }
 
-  const openEditModal = (task: Task) => {
-    setEditingTask(task)
-    setModalOpen(true)
-  }
-
-  const closeModal = () => {
-    setModalOpen(false)
-    setEditingTask(null)
-  }
-
-  const handleSubmit = (draft: TaskDraft) => {
-    if (editingTask) {
-      updateTask(editingTask.id, draft)
-    } else {
-      addTask(draft)
+  const renderContent = () => {
+    if (status === 'loading') {
+      return <EmptyState title="در حال بارگذاری…" />
     }
-    closeModal()
+    if (status === 'error') {
+      return (
+        <EmptyState title="بارگذاری تسک‌ها انجام نشد" message={`${LOAD_ERROR_MESSAGE} سرور را بررسی کن و دوباره تلاش کن.`}>
+          <button type="button" className="button button-secondary" onClick={() => void workspace.reload()}>
+            تلاش دوباره
+          </button>
+        </EmptyState>
+      )
+    }
+    if (tasks.length === 0) {
+      return (
+        <EmptyState
+          title="هنوز تسکی ثبت نکردی"
+          message="برای شروع، اولین تسک را ایجاد کن."
+        />
+      )
+    }
+    if (visibleTasks.length === 0) {
+      return query.trim() !== '' ? (
+        <EmptyState
+          title="تسکی یافت نشد"
+          message={`عبارت «${query}» نتیجه‌ای نداشت؛ عبارت دیگری را جستجو کن.`}
+        />
+      ) : (
+        <EmptyState
+          title="در این دسته تسکی نیست"
+          message="برای افزودن تسک به این دسته، روی «افزودن تسک» بزن."
+        />
+      )
+    }
+    return (
+      <ul className="task-list">
+        {visibleTasks.map((task) => (
+          <TaskItem
+            key={task.id}
+            task={task}
+            category={task.categoryId ? categoryById.get(task.categoryId) : undefined}
+            onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
+            onEdit={() => setTaskModal({ task })}
+            onDelete={() => void workspace.deleteTask(task.id)}
+            onSavePrompt={(prompt) => void workspace.updateTask(task.id, { prompt })}
+            onAddSubtask={(title) => void workspace.createSubtask(task.id, title)}
+            onToggleSubtask={(subtaskId, completed) =>
+              void workspace.updateSubtask(task.id, subtaskId, { completed })
+            }
+            onEditSubtask={(subtaskId, title) => void workspace.updateSubtask(task.id, subtaskId, { title })}
+            onDeleteSubtask={(subtaskId) => void workspace.deleteSubtask(task.id, subtaskId)}
+          />
+        ))}
+      </ul>
+    )
   }
 
   return (
@@ -60,44 +110,67 @@ export default function App() {
       <Header theme={theme} onToggleTheme={toggleTheme} progress={overallProgress} />
 
       <main className="app-main">
-        <div className="toolbar">
-          <SearchBar value={query} onChange={setQuery} />
-          <button type="button" className="button button-primary" onClick={openCreateModal}>
-            <PlusIcon size={16} />
-            <span>افزودن تسک</span>
-          </button>
-        </div>
+        {status === 'ready' && (
+          <>
+            <div className="toolbar">
+              <SearchBar value={query} onChange={setQuery} />
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => setTaskModal({ task: null })}
+              >
+                <PlusIcon size={16} />
+                <span>افزودن تسک</span>
+              </button>
+            </div>
 
-        {tasks.length === 0 ? (
-          <EmptyState
-            title="هنوز تسکی ثبت نکردی"
-            message="برای شروع، اولین تسک را ایجاد کن."
-          />
-        ) : visibleTasks.length === 0 ? (
-          <EmptyState
-            title="تسکی یافت نشد"
-            message={`عبارت «${query}» نتیجه‌ای نداشت؛ عبارت دیگری را جستجو کن.`}
-          />
-        ) : (
-          <ul className="task-list">
-            {visibleTasks.map((task) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                onToggle={() => toggleTask(task.id)}
-                onEdit={() => openEditModal(task)}
-                onDelete={() => deleteTask(task.id)}
-                onAddSubtask={(title) => addSubtask(task.id, title)}
-                onToggleSubtask={(subtaskId) => toggleSubtask(task.id, subtaskId)}
-                onEditSubtask={(subtaskId, title) => updateSubtask(task.id, subtaskId, title)}
-                onDeleteSubtask={(subtaskId) => deleteSubtask(task.id, subtaskId)}
-              />
-            ))}
-          </ul>
+            <CategoryBar
+              categories={categories}
+              tasks={tasks}
+              activeId={activeCategoryId}
+              onSelect={setSelectedCategoryId}
+              onManage={() => setCategoryManagerOpen(true)}
+            />
+          </>
         )}
+
+        {actionError && (
+          <div className="error-banner" role="alert">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              className="icon-button icon-button-small"
+              onClick={dismissActionError}
+              aria-label="بستن پیام"
+            >
+              <XIcon size={14} />
+            </button>
+          </div>
+        )}
+
+        {renderContent()}
       </main>
 
-      {modalOpen && <TaskFormModal task={editingTask} onClose={closeModal} onSubmit={handleSubmit} />}
+      {taskModal && (
+        <TaskFormModal
+          task={taskModal.task}
+          categories={categories}
+          defaultCategoryId={activeCategoryId}
+          onClose={closeTaskModal}
+          onSubmit={handleTaskSubmit}
+        />
+      )}
+
+      {categoryManagerOpen && (
+        <CategoryManagerModal
+          categories={categories}
+          tasks={tasks}
+          onClose={() => setCategoryManagerOpen(false)}
+          onCreate={workspace.createCategory}
+          onUpdate={workspace.updateCategory}
+          onDelete={workspace.deleteCategory}
+        />
+      )}
     </div>
   )
 }

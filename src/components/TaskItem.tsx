@@ -1,27 +1,33 @@
-import { useState } from 'react'
-import type { Task } from '../types'
-import { getTaskProgress } from '../taskUtils'
+import { useState, type CSSProperties } from 'react'
+import type { Category, Task, TaskStatus } from '../types'
+import { getTaskProgress, isTaskDone } from '../taskUtils'
 import { PriorityBadge } from './PriorityBadge'
 import { ProgressBar } from './ProgressBar'
+import { PromptEditor } from './PromptEditor'
+import { StatusSelect } from './StatusSelect'
 import { SubtaskItem } from './SubtaskItem'
-import { CheckIcon, ChevronDownIcon, EditIcon, PlusIcon, TrashIcon } from './icons'
+import { ChevronDownIcon, EditIcon, PlusIcon, TrashIcon } from './icons'
 
 interface TaskItemProps {
   task: Task
-  onToggle: () => void
+  category: Category | undefined
+  onStatusChange: (status: TaskStatus) => void
   onEdit: () => void
   onDelete: () => void
+  onSavePrompt: (prompt: string) => void
   onAddSubtask: (title: string) => void
-  onToggleSubtask: (subtaskId: string) => void
+  onToggleSubtask: (subtaskId: string, completed: boolean) => void
   onEditSubtask: (subtaskId: string, title: string) => void
   onDeleteSubtask: (subtaskId: string) => void
 }
 
 export function TaskItem({
   task,
-  onToggle,
+  category,
+  onStatusChange,
   onEdit,
   onDelete,
+  onSavePrompt,
   onAddSubtask,
   onToggleSubtask,
   onEditSubtask,
@@ -30,6 +36,7 @@ export function TaskItem({
   const [expanded, setExpanded] = useState(false)
   const [newSubtask, setNewSubtask] = useState('')
   const progress = getTaskProgress(task)
+  const done = isTaskDone(task)
 
   const submitNewSubtask = () => {
     const title = newSubtask.trim()
@@ -40,34 +47,30 @@ export function TaskItem({
   }
 
   return (
-    <li className={`task-item${task.completed ? ' task-completed' : ''}`}>
+    <li className={`task-item${done ? ' task-done' : ''}`}>
       <div className="task-main">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={task.completed}
-            onChange={onToggle}
-            aria-label={
-              task.completed
-                ? `علامت کردن «${task.title}» به‌عنوان فعال`
-                : `علامت کردن «${task.title}» به‌عنوان انجام‌شده`
-            }
-          />
-          <span className="checkbox-box" aria-hidden="true">
-            {task.completed && <CheckIcon size={14} />}
-          </span>
-        </label>
-
         <div className="task-content">
           <div className="task-row">
             <span className="task-title">{task.title}</span>
             <PriorityBadge priority={task.priority} />
+            {category && (
+              <span
+                className="category-tag"
+                style={{ '--chip-color': category.color } as CSSProperties}
+              >
+                <span className="chip-dot" aria-hidden="true" />
+                {category.name}
+              </span>
+            )}
           </div>
-          <ProgressBar
-            percent={progress.percent}
-            completed={progress.completed}
-            total={progress.total}
-          />
+          <div className="task-row task-meta">
+            <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
+            <ProgressBar
+              percent={progress.percent}
+              completed={progress.completed}
+              total={progress.total}
+            />
+          </div>
         </div>
 
         <div className="item-actions">
@@ -92,58 +95,60 @@ export function TaskItem({
             className={`icon-button icon-button-small chevron${expanded ? ' chevron-open' : ''}`}
             onClick={() => setExpanded((value) => !value)}
             aria-expanded={expanded}
-            aria-label={expanded ? 'پنهان کردن زیرتسک‌ها' : 'نمایش زیرتسک‌ها'}
+            aria-label={expanded ? 'پنهان کردن جزئیات' : 'نمایش جزئیات'}
           >
             <ChevronDownIcon size={16} />
           </button>
         </div>
       </div>
 
-      {expanded && (
-        <div className="task-details">
-          {task.description ? (
-            <p className="task-description">{task.description}</p>
-          ) : (
-            <p className="task-description task-description-empty">بدون توضیحات</p>
-          )}
+      {/* Kept mounted while collapsed so an unsaved prompt draft is not lost. */}
+      <div className="task-details" hidden={!expanded}>
+        {task.description ? (
+          <p className="task-description">{task.description}</p>
+        ) : (
+          <p className="task-description task-description-empty">بدون توضیحات</p>
+        )}
 
-          {task.subtasks.length > 0 && (
-            <ul className="subtask-list">
-              {task.subtasks.map((subtask) => (
-                <SubtaskItem
-                  key={subtask.id}
-                  subtask={subtask}
-                  onToggle={() => onToggleSubtask(subtask.id)}
-                  onEdit={(title) => onEditSubtask(subtask.id, title)}
-                  onDelete={() => onDeleteSubtask(subtask.id)}
-                />
-              ))}
-            </ul>
-          )}
+        <PromptEditor prompt={task.prompt} onSave={onSavePrompt} />
 
-          <div className="subtask-add">
-            <PlusIcon size={14} />
-            <input
-              type="text"
-              placeholder="افزودن زیرتسک..."
-              value={newSubtask}
-              onChange={(event) => setNewSubtask(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') submitNewSubtask()
-              }}
-              aria-label={`افزودن زیرتسک به «${task.title}»`}
-            />
-            <button
-              type="button"
-              className="button button-small"
-              onClick={submitNewSubtask}
-              disabled={newSubtask.trim() === ''}
-            >
-              افزودن
-            </button>
-          </div>
+        <p className="subsection-title">زیرتسک‌ها</p>
+        {task.subtasks.length > 0 && (
+          <ul className="subtask-list">
+            {task.subtasks.map((subtask) => (
+              <SubtaskItem
+                key={subtask.id}
+                subtask={subtask}
+                onToggle={() => onToggleSubtask(subtask.id, !subtask.completed)}
+                onEdit={(title) => onEditSubtask(subtask.id, title)}
+                onDelete={() => onDeleteSubtask(subtask.id)}
+              />
+            ))}
+          </ul>
+        )}
+
+        <div className="subtask-add">
+          <PlusIcon size={14} />
+          <input
+            type="text"
+            placeholder="افزودن زیرتسک..."
+            value={newSubtask}
+            onChange={(event) => setNewSubtask(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submitNewSubtask()
+            }}
+            aria-label={`افزودن زیرتسک به «${task.title}»`}
+          />
+          <button
+            type="button"
+            className="button button-small"
+            onClick={submitNewSubtask}
+            disabled={newSubtask.trim() === ''}
+          >
+            افزودن
+          </button>
         </div>
-      )}
+      </div>
     </li>
   )
 }

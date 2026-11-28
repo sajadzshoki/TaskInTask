@@ -1,0 +1,68 @@
+import type { AppState, Category, Task, TaskDraft } from './types'
+
+/** Thrown for any failed request; `code` is the server's machine-readable error. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code)
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, 'network')
+  }
+
+  if (response.status === 204) return undefined as T
+
+  let data: unknown = null
+  try {
+    data = await response.json()
+  } catch {
+    // Non-JSON body: handled by the status check below.
+  }
+
+  if (!response.ok) {
+    const code =
+      typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
+        ? data.error
+        : 'request_failed'
+    throw new ApiError(response.status, code)
+  }
+  return data as T
+}
+
+const segment = (value: string) => encodeURIComponent(value)
+
+export const api = {
+  loadState: () => request<AppState>('GET', '/state'),
+
+  createCategory: (input: { name: string; color: string }) =>
+    request<Category>('POST', '/categories', input),
+  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'color'>>) =>
+    request<Category>('PATCH', `/categories/${segment(id)}`, patch),
+  deleteCategory: (id: string) => request<void>('DELETE', `/categories/${segment(id)}`),
+
+  createTask: (draft: TaskDraft) => request<Task>('POST', '/tasks', draft),
+  updateTask: (id: string, patch: Partial<TaskDraft> & { prompt?: string }) =>
+    request<Task>('PATCH', `/tasks/${segment(id)}`, patch),
+  deleteTask: (id: string) => request<void>('DELETE', `/tasks/${segment(id)}`),
+
+  createSubtask: (taskId: string, title: string) =>
+    request<Task>('POST', `/tasks/${segment(taskId)}/subtasks`, { title }),
+  updateSubtask: (id: string, patch: { title?: string; completed?: boolean }) =>
+    request<Task>('PATCH', `/subtasks/${segment(id)}`, patch),
+  deleteSubtask: (id: string) => request<Task>('DELETE', `/subtasks/${segment(id)}`),
+
+  importData: (payload: { categories: Category[]; tasks: Task[] }) =>
+    request<{ ok: true }>('POST', '/import', payload),
+}

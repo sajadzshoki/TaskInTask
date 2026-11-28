@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Priority, Task, TaskDraft } from '../types'
+import { STATUS_LABELS } from '../labels'
+import { TASK_STATUSES, type Category, type Priority, type Task, type TaskDraft, type TaskStatus } from '../types'
 import { XIcon } from './icons'
 
 interface TaskFormModalProps {
   /** The task being edited, or null when creating a new task. */
   task: Task | null
+  categories: Category[]
+  /** Category pre-selected for a new task (the active chip, if any). */
+  defaultCategoryId: string | null
   onClose: () => void
-  onSubmit: (draft: TaskDraft) => void
+  /** Resolves to true when the task was saved. */
+  onSubmit: (draft: TaskDraft) => Promise<boolean>
 }
 
 const priorities: { value: Priority; label: string }[] = [
@@ -15,10 +20,21 @@ const priorities: { value: Priority; label: string }[] = [
   { value: 'high', label: 'زیاد' },
 ]
 
-export function TaskFormModal({ task, onClose, onSubmit }: TaskFormModalProps) {
+export function TaskFormModal({
+  task,
+  categories,
+  defaultCategoryId,
+  onClose,
+  onSubmit,
+}: TaskFormModalProps) {
   const [title, setTitle] = useState(task?.title ?? '')
   const [description, setDescription] = useState(task?.description ?? '')
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'medium')
+  const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'not_started')
+  const [categoryId, setCategoryId] = useState<string | null>(
+    task ? task.categoryId : defaultCategoryId,
+  )
+  const [submitting, setSubmitting] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -33,12 +49,14 @@ export function TaskFormModal({ task, onClose, onSubmit }: TaskFormModalProps) {
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  const canSubmit = title.trim() !== ''
+  const canSubmit = title.trim() !== '' && !submitting
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     if (!canSubmit) return
-    onSubmit({ title, description, priority })
+    setSubmitting(true)
+    const ok = await onSubmit({ title, description, priority, status, categoryId })
+    if (!ok) setSubmitting(false)
   }
 
   return (
@@ -80,6 +98,37 @@ export function TaskFormModal({ task, onClose, onSubmit }: TaskFormModalProps) {
               placeholder="جزئیات بیشتر..."
               maxLength={2000}
             />
+          </label>
+
+          <label className="field">
+            <span className="field-label">دسته</span>
+            <select
+              className="field-select"
+              value={categoryId ?? ''}
+              onChange={(event) => setCategoryId(event.target.value === '' ? null : event.target.value)}
+            >
+              <option value="">بدون دسته</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field">
+            <span className="field-label">وضعیت</span>
+            <select
+              className="field-select"
+              value={status}
+              onChange={(event) => setStatus(event.target.value as TaskStatus)}
+            >
+              {TASK_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
           </label>
 
           <div className="field">

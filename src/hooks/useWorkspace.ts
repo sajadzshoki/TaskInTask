@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import { pickCategoryColor } from '../categoryColors'
+import { importLegacyTasks } from '../legacyImport'
+import type { Category, Task, TaskDraft } from '../types'
+
+export const LOAD_ERROR_MESSAGE = 'اتصال به سرور برقرار نشد.'
+export const ACTION_ERROR_MESSAGE = 'ذخیره تغییرات انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.'
+
+export type LoadStatus = 'loading' | 'ready' | 'error'
+
+export interface SubtaskChange {
+  title?: string
+  completed?: boolean
+}
+
+/**
+ * Central application state. Data lives on the server; every change is sent
+ * to the API and the local copy is updated from the server's response.
+ */
+export function useWorkspace() {
+  const [status, setStatus] = useState<LoadStatus>('loading')
+  const [categories, setCategories] = useState<Category[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [actionError, setActionError] = useState<string | null>(null)
+  const startedRef = useRef(false)
+
+  const load = useCallback(async () => {
+    setStatus('loading')
+    try {
+      // A failed import must not block the app: the old data stays in the browser.
+      await importLegacyTasks().catch(() => undefined)
+      const state = await api.loadState()
+      setCategories(state.categories)
+      setTasks(state.tasks)
+      setStatus('ready')
+    } catch {
+      setStatus('error')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    void load()
+  }, [load])
+
+  /** Runs a mutation, reporting failures in the action banner. Resolves to success. */
+  const run = useCallback(async (action: () => Promise<void>): Promise<boolean> => {
+    try {
+      await action()
+      setActionError(null)
+      return true
+    } catch {
+      setActionError(ACTION_ERROR_MESSAGE)
+      return false
+    }
+  }, [])
+
+  const dismissActionError = useCallback(() => setActionError(null), [])
+
+  // ----- Tasks -----
+
+  const createTask = useCallback(
+    (draft: TaskDraft) =>
+      run(async () => {
+        const task = await api.createTask(draft)
+        setTasks((prev) => [task, ...prev])
+      }),
+    [run],
+  )
+
+  const updateTask = useCallback(
+    (id: string, patch: Partial<TaskDraft> & { prompt?: string }) =>
+      run(async () => {
+        const task = await api.updateTask(id, patch)
+        setTasks((prev) => prev.map((item) => (item.id === id ? task : item)))
+      }),
+    [run],
+  )
+
+  const deleteTask = useCallback(
+    (id: string) =>
+      run(async () => {
+        await api.deleteTask(id)
+        setTasks((prev) => prev.filter((task) => task.id !== id))
+      }),
+    [run],
+  )
+
+  // ----- Subtasks (each change returns the parent task) -----
+
+  const createSubtask = useCallback(
+    (taskId: string, title: string) =>
+      run(async () => {
+        const task = await api.createSubtask(taskId, title)
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
+  const updateSubtask = useCallback(
+    (taskId: string, subtaskId: string, change: SubtaskChange) =>
+      run(async () => {
+        const task = await api.updateSubtask(subtaskId, change)
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
+  const deleteSubtask = useCallback(
+    (taskId: string, subtaskId: string) =>
+      run(async () => {
+        const task = await api.deleteSubtask(subtaskId)
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
+  // ----- Categories -----
+
+  const createCategory = useCallback(
+    (name: string) =>
+      run(async () => {
+        const color = pickCategoryColor(categories.map((category) => category.color))
+        const category = await api.createCategory({ name, color })
+        setCategories((prev) => [...prev, category])
+      }),
+    [run, categories],
+  )
+
+  const updateCategory = useCallback(
+    (id: string, patch: Partial<Pick<Category, 'name' | 'color'>>) =>
+      run(async () => {
+        const category = await api.updateCategory(id, patch)
+        setCategories((prev) => prev.map((item) => (item.id === id ? category : item)))
+      }),
+    [run],
+  )
+
+  const deleteCategory = useCallback(
+    (id: string) =>
+      run(async () => {
+        await api.deleteCategory(id)
+        setCategories((prev) => prev.filter((category) => category.id !== id))
+        // The server detaches the category's tasks; mirror that locally.
+        setTasks((prev) =>
+          prev.map((task) => (task.categoryId === id ? { ...task, categoryId: null } : task)),
+        )
+      }),
+    [run],
+  )
+
+  return {
+    status,
+    reload: load,
+    categories,
+    tasks,
+    actionError,
+    dismissActionError,
+    createTask,
+    updateTask,
+    deleteTask,
+    createSubtask,
+    updateSubtask,
+    deleteSubtask,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+  }
+}
