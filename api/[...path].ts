@@ -1,4 +1,4 @@
-import { handleRequest } from '../server/handler'
+import { handleRequest } from '../server/handler.js'
 
 /**
  * Single Vercel Function for every /api route (categories, tasks, subtasks,

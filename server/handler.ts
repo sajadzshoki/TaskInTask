@@ -9,7 +9,7 @@ import {
   TASK_STATUSES,
   type Priority,
   type TaskStatus,
-} from '../shared/model'
+} from '../shared/model.js'
 import {
   createCategory,
   createSubtask,
@@ -31,8 +31,8 @@ import {
   type PromptPatch,
   type SubtaskPatch,
   type TaskPatch,
-} from './repository'
-import { ApiError } from './errors'
+} from './repository.js'
+import { ApiError } from './errors.js'
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
