@@ -12,9 +12,9 @@ import type {
   Task,
   TaskDraft,
   TaskStatus,
-} from '../shared/model'
-import { ensureSchema, getDb } from './db'
-import { ApiError } from './errors'
+} from '../shared/model.js'
+import { ensureSchema, getDb } from './db.js'
+import { ApiError } from './errors.js'
 
 interface CategoryRow {
   id: string
