@@ -10,6 +10,13 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null
+
+/** Called when the server reports that the session has ended (for example, after expiry). */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response
   try {
@@ -36,6 +43,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
         ? data.error
         : 'request_failed'
+    if (response.status === 401 && code === 'unauthorized') unauthorizedHandler?.()
     throw new ApiError(response.status, code)
   }
   return data as T
@@ -44,6 +52,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const segment = (value: string) => encodeURIComponent(value)
 
 export const api = {
+  session: {
+    check: () => request<{ authenticated: boolean }>('GET', '/auth/session'),
+    login: (password: string) => request<{ ok: true }>('POST', '/auth/login', { password }),
+    logout: () => request<void>('POST', '/auth/logout'),
+  },
+
   loadState: () => request<AppState>('GET', '/state'),
 
   createCategory: (input: { name: string; color: string }) =>

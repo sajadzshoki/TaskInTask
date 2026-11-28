@@ -33,6 +33,15 @@ import {
   type TaskPatch,
 } from './repository.js'
 import { ApiError } from './errors.js'
+import {
+  SESSION_MAX_AGE_SECONDS,
+  createSessionToken,
+  getAuthConfig,
+  isValidSessionToken,
+  passwordMatches,
+  readSessionCookie,
+  sessionCookie,
+} from './session.js'
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
@@ -311,9 +320,9 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store',
 }
 
-function jsonResponse(status: number, data?: unknown): Response {
-  if (status === 204 || data === undefined) return new Response(null, { status })
-  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS })
+function jsonResponse(status: number, data?: unknown, extraHeaders: Record<string, string> = {}): Response {
+  if (status === 204 || data === undefined) return new Response(null, { status, headers: extraHeaders })
+  return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } })
 }
 
 /** Reads the JSON body. An empty body counts as {}. Malformed JSON is rejected. */
@@ -338,13 +347,66 @@ function apiSegments(request: Request): string[] {
   return segments
 }
 
+// ----- Session (simple shared password) -----
+
+/**
+ * /api/auth/session, /api/auth/login and /api/auth/logout. These are the only
+ * routes that work without a session. The password is checked here, on the
+ * server, and never leaves it.
+ */
+async function handleAuth(request: Request, segments: string[]): Promise<Response> {
+  const action = segments[1]
+  if (segments.length !== 2) throw new ApiError(404, 'not_found')
+
+  if (action === 'session' && request.method === 'GET') {
+    const config = getAuthConfig()
+    const token = readSessionCookie(request.headers.get('cookie'))
+    return jsonResponse(200, { authenticated: isValidSessionToken(config, token) })
+  }
+
+  if (action === 'login' && request.method === 'POST') {
+    const config = getAuthConfig()
+    const body = asObject(await readJsonBody(request))
+    const candidate = typeof body.password === 'string' ? body.password : ''
+    if (candidate === '' || !passwordMatches(config, candidate)) {
+      throw new ApiError(401, 'invalid_password')
+    }
+    return jsonResponse(
+      200,
+      { ok: true },
+      { 'Set-Cookie': sessionCookie(createSessionToken(config), SESSION_MAX_AGE_SECONDS) },
+    )
+  }
+
+  if (action === 'logout' && request.method === 'POST') {
+    // The token stays valid until it expires. Clearing the cookie is what logs this browser out.
+    return jsonResponse(204, undefined, { 'Set-Cookie': sessionCookie('', 0) })
+  }
+
+  throw new ApiError(404, 'not_found')
+}
+
+/** Rejects the request unless it carries a valid session cookie. */
+function requireSession(request: Request): void {
+  const config = getAuthConfig()
+  if (!isValidSessionToken(config, readSessionCookie(request.headers.get('cookie')))) {
+    throw new ApiError(401, 'unauthorized')
+  }
+}
+
 /** Handles every request under /api. Responses are always JSON. */
 export async function handleRequest(request: Request): Promise<Response> {
   try {
+    const segments = apiSegments(request)
+    if (segments[0] === 'auth') return await handleAuth(request, segments)
+
+    // Check the session before reading the body or touching the database.
+    requireSession(request)
+
     const method = request.method
     const body =
       method === 'POST' || method === 'PATCH' ? asObject(await readJsonBody(request)) : {}
-    const result = await route(method, apiSegments(request), body)
+    const result = await route(method, segments, body)
     return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {
