@@ -16,7 +16,7 @@
 ## پشته فنی
 
 - **رابط**: React 19 + TypeScript + Vite
-- **API**: یک Vercel Function (`api/[...path].ts`) برای تمام مسیرهای `/api`
+- **API**: سه Vercel Function در `api/` برای تمام مسیرهای `/api` (یکی برای عمق ۱، یکی برای ۲ و یکی برای ۳ بخش مسیر؛ هر سه همان handler را اجرا می‌کنند)
 - **پایگاه داده**: Turso (libSQL، سازگار با SQLite) از طریق کلاینت سبک `@libsql/client`
 - **فونت**: Vazirmatn (داخل پروژه بسته‌بندی شده)
 
@@ -83,7 +83,7 @@ turso db tokens create task-manager       # مقدار TURSO_AUTH_TOKEN
 ## ساختار پروژه
 
 ```
-api/           Vercel Function: نقطه‌ی ورود تمام مسیرهای /api
+api/           Vercel Functions: نقطه‌ی ورود مسیرهای /api (سه فایل برای عمق‌های ۱، ۲ و ۳ بخش)
 server/        منطق API: مسیریابی و اعتبارسنجی (handler.ts)، اتصال Turso (db.ts)، کوئری‌ها (repository.ts)
 shared/        مدل داده‌ی مشترک بین رابط و سرور
 src/           رابط React
