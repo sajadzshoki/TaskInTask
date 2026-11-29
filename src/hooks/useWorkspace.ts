@@ -5,6 +5,7 @@ import type { Category, Task, TaskDraft } from '../types'
 
 export const LOAD_ERROR_MESSAGE = 'اتصال به سرور برقرار نشد.'
 export const ACTION_ERROR_MESSAGE = 'ذخیره تغییرات انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.'
+export const REFRESH_ERROR_MESSAGE = 'بارگذاری دوباره انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.'
 
 export type LoadStatus = 'loading' | 'ready' | 'error'
 
@@ -22,6 +23,7 @@ export function useWorkspace() {
   const [categories, setCategories] = useState<Category[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [actionError, setActionError] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const startedRef = useRef(false)
 
   const load = useCallback(async () => {
@@ -33,6 +35,26 @@ export function useWorkspace() {
       setStatus('ready')
     } catch {
       setStatus('error')
+    }
+  }, [])
+
+  /**
+   * Fetches the latest data without leaving the current screen: open cards and
+   * unsaved drafts stay as they are. Used by the header refresh button.
+   */
+  const refresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      const state = await api.loadState()
+      setCategories(state.categories)
+      setTasks(state.tasks)
+      setActionError(null)
+      setStatus('ready')
+    } catch {
+      setActionError(REFRESH_ERROR_MESSAGE)
+      setStatus((current) => (current === 'ready' ? current : 'error'))
+    } finally {
+      setRefreshing(false)
     }
   }, [])
 
@@ -134,6 +156,15 @@ export function useWorkspace() {
     [run],
   )
 
+  const setPromptExecuted = useCallback(
+    (taskId: string, promptId: string, executed: boolean) =>
+      run(async () => {
+        const task = await api.updatePrompt(promptId, { executed })
+        setTasks((prev) => prev.map((item) => (item.id === taskId ? task : item)))
+      }),
+    [run],
+  )
+
   const deletePrompt = useCallback(
     (taskId: string, promptId: string) =>
       run(async () => {
@@ -180,6 +211,8 @@ export function useWorkspace() {
   return {
     status,
     reload: load,
+    refresh,
+    refreshing,
     categories,
     tasks,
     actionError,
@@ -192,6 +225,7 @@ export function useWorkspace() {
     deleteSubtask,
     createPrompt,
     updatePrompt,
+    setPromptExecuted,
     deletePrompt,
     createCategory,
     updateCategory,

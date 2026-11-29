@@ -1,15 +1,17 @@
 import type { Theme } from '../storage'
 import { toPersianDigits, type Progress } from '../taskUtils'
-import { LogoutIcon, MoonIcon, SunIcon } from './icons'
+import { LogoutIcon, MoonIcon, RefreshIcon, SunIcon } from './icons'
 
 interface HeaderProps {
   theme: Theme
   onToggleTheme: () => void
   progress: Progress
+  onRefresh: () => void
+  refreshing: boolean
   onLogout: () => void
 }
 
-export function Header({ theme, onToggleTheme, progress, onLogout }: HeaderProps) {
+export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, onLogout }: HeaderProps) {
   return (
     <header className="app-header">
       <h1 className="app-title">تسک‌های من</h1>
@@ -30,6 +32,17 @@ export function Header({ theme, onToggleTheme, progress, onLogout }: HeaderProps
             </span>
           </div>
         )}
+        <button
+          type="button"
+          className={`icon-button${refreshing ? ' is-spinning' : ''}`}
+          onClick={onRefresh}
+          disabled={refreshing}
+          aria-label="بارگذاری دوباره اطلاعات"
+          aria-busy={refreshing}
+          title="بارگذاری دوباره اطلاعات"
+        >
+          <RefreshIcon />
+        </button>
         <button
           type="button"
           className="icon-button"

@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
-import type { Task, TaskDraft } from './types'
+import type { Task, TaskDraft, TaskStatus } from './types'
 import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
-import { filterByCategory, filterTasks, getOverallProgress } from './taskUtils'
+import { filterByCategory, filterByStatus, filterTasks, getOverallProgress } from './taskUtils'
 import { Header } from './components/Header'
 import { SearchBar } from './components/SearchBar'
 import { CategoryBar } from './components/CategoryBar'
+import { StatusFilter } from './components/StatusFilter'
 import { CategoryManagerModal } from './components/CategoryManagerModal'
 import { TaskItem } from './components/TaskItem'
 import { TaskFormModal } from './components/TaskFormModal'
@@ -21,6 +22,7 @@ export default function App() {
 
   const [query, setQuery] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState<TaskStatus | null>(null)
   /** `null` = modal closed; `{ task: null }` = creating; otherwise editing. */
   const [taskModal, setTaskModal] = useState<{ task: Task | null } | null>(null)
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
@@ -35,8 +37,8 @@ export default function App() {
     [categories],
   )
   const visibleTasks = useMemo(
-    () => filterTasks(filterByCategory(tasks, activeCategoryId), query),
-    [tasks, activeCategoryId, query],
+    () => filterTasks(filterByStatus(filterByCategory(tasks, activeCategoryId), statusFilter), query),
+    [tasks, activeCategoryId, statusFilter, query],
   )
   const overallProgress = useMemo(() => getOverallProgress(tasks), [tasks])
 
@@ -72,10 +74,18 @@ export default function App() {
       )
     }
     if (visibleTasks.length === 0) {
-      return query.trim() !== '' ? (
+      if (query.trim() !== '') {
+        return (
+          <EmptyState
+            title="تسکی یافت نشد"
+            message={`عبارت «${query}» نتیجه‌ای نداشت؛ عبارت دیگری را جستجو کن.`}
+          />
+        )
+      }
+      return statusFilter !== null ? (
         <EmptyState
-          title="تسکی یافت نشد"
-          message={`عبارت «${query}» نتیجه‌ای نداشت؛ عبارت دیگری را جستجو کن.`}
+          title="تسکی با این وضعیت نیست"
+          message="وضعیت دیگری را انتخاب کن یا فیلتر وضعیت را برداز."
         />
       ) : (
         <EmptyState
@@ -98,6 +108,9 @@ export default function App() {
             onUpdatePrompt={(promptId, title, content) =>
               workspace.updatePrompt(task.id, promptId, { title, content })
             }
+            onSetPromptExecuted={(promptId, executed) =>
+              void workspace.setPromptExecuted(task.id, promptId, executed)
+            }
             onDeletePrompt={(promptId) => void workspace.deletePrompt(task.id, promptId)}
             onAddSubtask={(title) => void workspace.createSubtask(task.id, title)}
             onToggleSubtask={(subtaskId, completed) =>
@@ -117,6 +130,8 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         progress={overallProgress}
+        onRefresh={() => void workspace.refresh()}
+        refreshing={workspace.refreshing}
         onLogout={() => void logout()}
       />
 
@@ -142,6 +157,8 @@ export default function App() {
               onSelect={setSelectedCategoryId}
               onManage={() => setCategoryManagerOpen(true)}
             />
+
+            <StatusFilter tasks={tasks} activeStatus={statusFilter} onSelect={setStatusFilter} />
           </>
         )}
 

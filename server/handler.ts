@@ -125,6 +125,10 @@ const parsePromptContent = (value: unknown) => {
   if (content.trim() === '') throw invalid('invalid_content')
   return content
 }
+const parseExecuted = (value: unknown): boolean => {
+  if (typeof value !== 'boolean') throw invalid('invalid_executed')
+  return value
+}
 const parsePriority = (value: unknown): Priority => oneOf(value, PRIORITIES, 'invalid_priority')
 const parseStatus = (value: unknown): TaskStatus => oneOf(value, TASK_STATUSES, 'invalid_status')
 const parseCategoryId = (value: unknown) => nullableId(value, 'invalid_category')
@@ -155,6 +159,7 @@ function parsePromptPatch(body: Body): PromptPatch {
   return {
     title: field(body, 'title', parsePromptTitle),
     content: field(body, 'content', parsePromptContent),
+    executed: field(body, 'executed', parseExecuted),
   }
 }
 
@@ -232,6 +237,8 @@ function parseImport(body: Body): ImportPayload {
           id: id(prompt.id, 'invalid_id'),
           title: parsePromptTitle(prompt.title ?? ''),
           content: parsePromptContent(prompt.content),
+          // Older exports have no flag; treat those prompts as not run yet.
+          executed: prompt.executed === true,
           createdAt: isoDate(prompt.createdAt),
           updatedAt: isoDate(prompt.updatedAt),
         }

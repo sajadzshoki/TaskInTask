@@ -49,6 +49,7 @@ interface PromptRow {
   task_id: string
   title: string
   content: string
+  executed: number
   position: number
   created_at: string
   updated_at: string
@@ -75,7 +76,9 @@ export interface PromptInput {
   content: string
 }
 
-export type PromptPatch = Partial<PromptInput>
+export interface PromptPatch extends Partial<PromptInput> {
+  executed?: boolean
+}
 
 /** Full records (with ids and timestamps) used for the one-time local import. */
 export interface ImportPayload {
@@ -136,6 +139,7 @@ function toPrompt(row: PromptRow): Prompt {
     id: row.id,
     title: row.title,
     content: row.content,
+    executed: Number(row.executed) === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -420,6 +424,7 @@ export async function updatePrompt(id: string, patch: PromptPatch): Promise<Task
   const statement = updateStatement('prompts', id, {
     title: patch.title,
     content: patch.content,
+    executed: patch.executed === undefined ? undefined : patch.executed ? 1 : 0,
     updated_at: now(),
   })
   await transaction([...(statement ? [statement] : []), touchStatement(taskId)])
@@ -480,9 +485,18 @@ export async function importData(payload: ImportPayload): Promise<void> {
     })
     task.prompts.forEach((prompt, index) => {
       statements.push({
-        sql: `INSERT OR IGNORE INTO prompts (id, task_id, title, content, position, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [prompt.id, task.id, prompt.title, prompt.content, index + 1, prompt.createdAt, prompt.updatedAt],
+        sql: `INSERT OR IGNORE INTO prompts (id, task_id, title, content, executed, position, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          prompt.id,
+          task.id,
+          prompt.title,
+          prompt.content,
+          prompt.executed ? 1 : 0,
+          index + 1,
+          prompt.createdAt,
+          prompt.updatedAt,
+        ],
       })
     })
   }
