@@ -1,3 +1,4 @@
+import { toLocalDateKey } from './dateUtils'
 import { DONE_STATUSES, type Task, type TaskStatus } from './types'
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
@@ -54,6 +55,18 @@ export function filterByCategory(tasks: Task[], categoryId: string | null): Task
 export function filterByStatus(tasks: Task[], status: TaskStatus | null): Task[] {
   if (status === null) return tasks
   return tasks.filter((task) => task.status === status)
+}
+
+/**
+ * Keeps tasks whose local date falls between `from` and `to` (both "YYYY-MM-DD",
+ * both inclusive). An empty bound is open.
+ */
+export function filterByDate(tasks: Task[], from: string, to: string): Task[] {
+  if (from === '' && to === '') return tasks
+  return tasks.filter((task) => {
+    const day = toLocalDateKey(task.scheduledAt)
+    return (from === '' || day >= from) && (to === '' || day <= to)
+  })
 }
 
 /** Read-only search across task title, description and subtask titles. */

@@ -56,6 +56,8 @@ export interface Task {
   priority: Priority
   status: TaskStatus
   categoryId: string | null
+  /** The date and time the task is for (ISO 8601). Defaults to the time it was created. */
+  scheduledAt: string
   createdAt: string
   updatedAt: string
   subtasks: Subtask[]
@@ -74,4 +76,5 @@ export interface TaskDraft {
   priority: Priority
   status: TaskStatus
   categoryId: string | null
+  scheduledAt: string
 }

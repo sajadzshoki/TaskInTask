@@ -23,6 +23,7 @@ const SCHEMA: string[] = [
      status      TEXT NOT NULL CHECK (status IN
                    ('not_started', 'prompt_provided', 'prompt_not_provided', 'completed', 'tested')),
      category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+     scheduled_at TEXT NOT NULL DEFAULT '',
      created_at  TEXT NOT NULL,
      updated_at  TEXT NOT NULL
    )`,
@@ -63,27 +64,40 @@ export function getDb(): Client {
 }
 
 /**
+ * Adds columns that older databases do not have yet. CREATE TABLE IF NOT EXISTS
+ * does not change existing tables, so each column is checked and added once.
+ * Resolves to true when the column was added by this call.
+ */
+async function addColumnIfMissing(
+  db: Client,
+  table: 'prompts' | 'tasks',
+  column: string,
+  definition: string,
+): Promise<boolean> {
+  const info = await db.execute(`PRAGMA table_info(${table})`)
+  if (info.rows.some((row) => String(row.name) === column)) return false
+  try {
+    await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    return true
+  } catch (error) {
+    // Another cold start may have added it between the check and this statement.
+    if (!/duplicate column/i.test(String(error))) throw error
+    return false
+  }
+}
+
+async function migrate(db: Client): Promise<void> {
+  await addColumnIfMissing(db, 'prompts', 'executed', 'INTEGER NOT NULL DEFAULT 0')
+  await addColumnIfMissing(db, 'tasks', 'scheduled_at', "TEXT NOT NULL DEFAULT ''")
+  // Tasks that predate scheduled_at use their creation time. Runs every time; it is a no-op once filled.
+  await db.execute("UPDATE tasks SET scheduled_at = created_at WHERE scheduled_at = ''")
+}
+
+/**
  * Creates the tables on first use. Every statement is idempotent, so running
  * this on each cold start is safe. A failure clears the cache so the next
  * request retries.
  */
-/**
- * Adds columns that older databases do not have yet. CREATE TABLE IF NOT EXISTS
- * does not change existing tables, so each column is checked and added once.
- */
-async function migrate(db: Client): Promise<void> {
-  const info = await db.execute('PRAGMA table_info(prompts)')
-  const columns = info.rows.map((row) => String(row.name))
-  if (!columns.includes('executed')) {
-    try {
-      await db.execute('ALTER TABLE prompts ADD COLUMN executed INTEGER NOT NULL DEFAULT 0')
-    } catch (error) {
-      // Another cold start may have added it between the check and this statement.
-      if (!/duplicate column/i.test(String(error))) throw error
-    }
-  }
-}
-
 export function ensureSchema(): Promise<void> {
   if (!schemaReady) {
     const db = getDb()

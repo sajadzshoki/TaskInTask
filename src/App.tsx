@@ -3,11 +3,13 @@ import type { Task, TaskDraft, TaskStatus } from './types'
 import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
-import { filterByCategory, filterByStatus, filterTasks, getOverallProgress } from './taskUtils'
+import { filterByCategory, filterByDate, filterByStatus, filterTasks, getOverallProgress } from './taskUtils'
 import { Header } from './components/Header'
 import { SearchBar } from './components/SearchBar'
 import { CategoryBar } from './components/CategoryBar'
 import { StatusFilter } from './components/StatusFilter'
+import { DateFilter, type DateRange } from './components/DateFilter'
+import { ExpandAllButton } from './components/ExpandAllButton'
 import { CategoryManagerModal } from './components/CategoryManagerModal'
 import { TaskItem } from './components/TaskItem'
 import { TaskFormModal } from './components/TaskFormModal'
@@ -23,6 +25,9 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<TaskStatus | null>(null)
+  const [dateRange, setDateRange] = useState<DateRange>({ from: '', to: '' })
+  /** Open task cards. Kept here so "expand all" can open or close every visible card. */
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
   /** `null` = modal closed; `{ task: null }` = creating; otherwise editing. */
   const [taskModal, setTaskModal] = useState<{ task: Task | null } | null>(null)
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
@@ -37,10 +42,40 @@ export default function App() {
     [categories],
   )
   const visibleTasks = useMemo(
-    () => filterTasks(filterByStatus(filterByCategory(tasks, activeCategoryId), statusFilter), query),
-    [tasks, activeCategoryId, statusFilter, query],
+    () =>
+      filterTasks(
+        filterByDate(
+          filterByStatus(filterByCategory(tasks, activeCategoryId), statusFilter),
+          dateRange.from,
+          dateRange.to,
+        ),
+        query,
+      ),
+    [tasks, activeCategoryId, statusFilter, dateRange, query],
   )
   const overallProgress = useMemo(() => getOverallProgress(tasks), [tasks])
+
+  const setTaskExpanded = (taskId: string, expanded: boolean) =>
+    setExpandedIds((prev) => {
+      if (prev.has(taskId) === expanded) return prev
+      const next = new Set(prev)
+      if (expanded) next.add(taskId)
+      else next.delete(taskId)
+      return next
+    })
+
+  const allVisibleExpanded =
+    visibleTasks.length > 0 && visibleTasks.every((task) => expandedIds.has(task.id))
+
+  const toggleAllVisible = () =>
+    setExpandedIds((prev) => {
+      const next = new Set(prev)
+      for (const task of visibleTasks) {
+        if (allVisibleExpanded) next.delete(task.id)
+        else next.add(task.id)
+      }
+      return next
+    })
 
   const closeTaskModal = () => setTaskModal(null)
 
@@ -82,12 +117,15 @@ export default function App() {
           />
         )
       }
-      return statusFilter !== null ? (
-        <EmptyState
-          title="تسکی با این وضعیت نیست"
-          message="وضعیت دیگری را انتخاب کن یا فیلتر وضعیت را برداز."
-        />
-      ) : (
+      if (statusFilter !== null || dateRange.from !== '' || dateRange.to !== '') {
+        return (
+          <EmptyState
+            title="تسکی با این فیلترها نیست"
+            message="وضعیت یا بازه‌ی تاریخ را تغییر بده، یا فیلترها را پاک کن."
+          />
+        )
+      }
+      return (
         <EmptyState
           title="در این دسته تسکی نیست"
           message="برای افزودن تسک به این دسته، روی «افزودن تسک» بزن."
@@ -101,6 +139,8 @@ export default function App() {
             key={task.id}
             task={task}
             category={task.categoryId ? categoryById.get(task.categoryId) : undefined}
+            expanded={expandedIds.has(task.id)}
+            onExpandedChange={(expanded) => setTaskExpanded(task.id, expanded)}
             onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
             onEdit={() => setTaskModal({ task })}
             onDelete={() => void workspace.deleteTask(task.id)}
@@ -158,7 +198,15 @@ export default function App() {
               onManage={() => setCategoryManagerOpen(true)}
             />
 
-            <StatusFilter tasks={tasks} activeStatus={statusFilter} onSelect={setStatusFilter} />
+            <div className="filter-bar">
+              <StatusFilter tasks={tasks} activeStatus={statusFilter} onSelect={setStatusFilter} />
+              <DateFilter value={dateRange} onChange={setDateRange} />
+              <ExpandAllButton
+                allExpanded={allVisibleExpanded}
+                disabled={visibleTasks.length === 0}
+                onToggle={toggleAllVisible}
+              />
+            </div>
           </>
         )}
 

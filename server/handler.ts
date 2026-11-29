@@ -132,6 +132,13 @@ const parseExecuted = (value: unknown): boolean => {
 const parsePriority = (value: unknown): Priority => oneOf(value, PRIORITIES, 'invalid_priority')
 const parseStatus = (value: unknown): TaskStatus => oneOf(value, TASK_STATUSES, 'invalid_status')
 const parseCategoryId = (value: unknown) => nullableId(value, 'invalid_category')
+/** Stores the instant in canonical UTC form, so the client's time zone never reaches the database. */
+const parseScheduledAt = (value: unknown): string => {
+  if (typeof value !== 'string' || value.length > 40) throw invalid('invalid_scheduled_at')
+  const time = Date.parse(value)
+  if (Number.isNaN(time)) throw invalid('invalid_scheduled_at')
+  return new Date(time).toISOString()
+}
 const parseCategoryName = (value: unknown) =>
   text(value, 'invalid_name', MAX_CATEGORY_NAME_LENGTH)
 const parseSubtaskTitle = (value: unknown) =>
@@ -170,6 +177,8 @@ function parseTaskCreate(body: Body) {
     priority: field(body, 'priority', parsePriority) ?? 'medium',
     status: field(body, 'status', parseStatus) ?? 'not_started',
     categoryId: field(body, 'categoryId', parseCategoryId) ?? null,
+    // Without a date, a new task is for the moment it is created.
+    scheduledAt: field(body, 'scheduledAt', parseScheduledAt) ?? new Date().toISOString(),
   }
 }
 
@@ -180,6 +189,7 @@ function parseTaskPatch(body: Body): TaskPatch {
     priority: field(body, 'priority', parsePriority),
     status: field(body, 'status', parseStatus),
     categoryId: field(body, 'categoryId', parseCategoryId),
+    scheduledAt: field(body, 'scheduledAt', parseScheduledAt),
   }
 }
 
@@ -220,6 +230,9 @@ function parseImport(body: Body): ImportPayload {
       priority: parsePriority(task.priority),
       status: parseStatus(task.status),
       categoryId: task.categoryId === undefined ? null : parseCategoryId(task.categoryId),
+      // Exports from before this field existed: the creation time is the best known date.
+      scheduledAt:
+        task.scheduledAt === undefined ? isoDate(task.createdAt) : parseScheduledAt(task.scheduledAt),
       createdAt: isoDate(task.createdAt),
       updatedAt: isoDate(task.updatedAt),
       subtasks: subtasks.map((rawSubtask) => {
