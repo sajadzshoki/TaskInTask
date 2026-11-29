@@ -9,11 +9,12 @@ interface PromptListProps {
   prompts: Prompt[]
   onAdd: (title: string, content: string) => Promise<boolean>
   onUpdate: (promptId: string, title: string, content: string) => Promise<boolean>
+  onSetExecuted: (promptId: string, executed: boolean) => void
   onDelete: (promptId: string) => void
 }
 
 /** All prompts of a task, with a form to add a new one. */
-export function PromptList({ prompts, onAdd, onUpdate, onDelete }: PromptListProps) {
+export function PromptList({ prompts, onAdd, onUpdate, onSetExecuted, onDelete }: PromptListProps) {
   const [composing, setComposing] = useState(false)
 
   return (
@@ -58,6 +59,7 @@ export function PromptList({ prompts, onAdd, onUpdate, onDelete }: PromptListPro
           key={prompt.id}
           prompt={prompt}
           onUpdate={(title, content) => onUpdate(prompt.id, title, content)}
+          onSetExecuted={(executed) => onSetExecuted(prompt.id, executed)}
           onDelete={() => onDelete(prompt.id)}
         />
       ))}

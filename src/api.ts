@@ -79,7 +79,7 @@ export const api = {
 
   createPrompt: (taskId: string, input: { title: string; content: string }) =>
     request<Task>('POST', `/tasks/${segment(taskId)}/prompts`, input),
-  updatePrompt: (id: string, patch: { title?: string; content?: string }) =>
+  updatePrompt: (id: string, patch: { title?: string; content?: string; executed?: boolean }) =>
     request<Task>('PATCH', `/prompts/${segment(id)}`, patch),
   deletePrompt: (id: string) => request<Task>('DELETE', `/prompts/${segment(id)}`),
 

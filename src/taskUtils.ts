@@ -1,4 +1,4 @@
-import { DONE_STATUSES, type Task } from './types'
+import { DONE_STATUSES, type Task, type TaskStatus } from './types'
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
 
@@ -48,6 +48,12 @@ export function getOverallProgress(tasks: Task[]): Progress {
 export function filterByCategory(tasks: Task[], categoryId: string | null): Task[] {
   if (categoryId === null) return tasks
   return tasks.filter((task) => task.categoryId === categoryId)
+}
+
+/** Keeps tasks with the given status; `null` means any status. */
+export function filterByStatus(tasks: Task[], status: TaskStatus | null): Task[] {
+  if (status === null) return tasks
+  return tasks.filter((task) => task.status === status)
 }
 
 /** Read-only search across task title, description and subtask titles. */

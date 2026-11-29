@@ -39,6 +39,7 @@ const SCHEMA: string[] = [
      task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
      title      TEXT NOT NULL DEFAULT '',
      content    TEXT NOT NULL,
+     executed   INTEGER NOT NULL DEFAULT 0,
      position   INTEGER NOT NULL,
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL
@@ -66,10 +67,29 @@ export function getDb(): Client {
  * this on each cold start is safe. A failure clears the cache so the next
  * request retries.
  */
+/**
+ * Adds columns that older databases do not have yet. CREATE TABLE IF NOT EXISTS
+ * does not change existing tables, so each column is checked and added once.
+ */
+async function migrate(db: Client): Promise<void> {
+  const info = await db.execute('PRAGMA table_info(prompts)')
+  const columns = info.rows.map((row) => String(row.name))
+  if (!columns.includes('executed')) {
+    try {
+      await db.execute('ALTER TABLE prompts ADD COLUMN executed INTEGER NOT NULL DEFAULT 0')
+    } catch (error) {
+      // Another cold start may have added it between the check and this statement.
+      if (!/duplicate column/i.test(String(error))) throw error
+    }
+  }
+}
+
 export function ensureSchema(): Promise<void> {
   if (!schemaReady) {
-    schemaReady = getDb()
+    const db = getDb()
+    schemaReady = db
       .batch(SCHEMA, 'write')
+      .then(() => migrate(db))
       .then(() => undefined)
       .catch((error: unknown) => {
         schemaReady = undefined

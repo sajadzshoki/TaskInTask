@@ -43,6 +43,8 @@ export interface Prompt {
   /** Optional; empty string when not given. */
   title: string
   content: string
+  /** Set by the user once the prompt has been run. */
+  executed: boolean
   createdAt: string
   updatedAt: string
 }

@@ -7,12 +7,13 @@ import { CheckIcon, CopyIcon, EditIcon, TrashIcon } from './icons'
 interface PromptCardProps {
   prompt: Prompt
   onUpdate: (title: string, content: string) => Promise<boolean>
+  onSetExecuted: (executed: boolean) => void
   onDelete: () => void
 }
 
 type CopyState = 'idle' | 'copied' | 'failed'
 
-export function PromptCard({ prompt, onUpdate, onDelete }: PromptCardProps) {
+export function PromptCard({ prompt, onUpdate, onSetExecuted, onDelete }: PromptCardProps) {
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [copyState, setCopyState] = useState<CopyState>('idle')
@@ -50,7 +51,7 @@ export function PromptCard({ prompt, onUpdate, onDelete }: PromptCardProps) {
   }
 
   return (
-    <article className="prompt-card">
+    <article className={`prompt-card${prompt.executed ? ' prompt-card-executed' : ''}`}>
       <div className="prompt-card-header">
         <p className="prompt-card-title">
           {prompt.title || <span className="prompt-card-untitled">بدون عنوان</span>}
@@ -60,6 +61,14 @@ export function PromptCard({ prompt, onUpdate, onDelete }: PromptCardProps) {
             {copyState === 'copied' ? 'کپی شد' : 'کپی نشد'}
           </span>
         )}
+        <label className="prompt-check">
+          <input
+            type="checkbox"
+            checked={prompt.executed}
+            onChange={(event) => onSetExecuted(event.target.checked)}
+          />
+          <span>اجرا شد</span>
+        </label>
         <div className="item-actions">
           <button
             type="button"

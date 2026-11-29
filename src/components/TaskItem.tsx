@@ -16,6 +16,7 @@ interface TaskItemProps {
   onDelete: () => void
   onAddPrompt: (title: string, content: string) => Promise<boolean>
   onUpdatePrompt: (promptId: string, title: string, content: string) => Promise<boolean>
+  onSetPromptExecuted: (promptId: string, executed: boolean) => void
   onDeletePrompt: (promptId: string) => void
   onAddSubtask: (title: string) => void
   onToggleSubtask: (subtaskId: string, completed: boolean) => void
@@ -31,6 +32,7 @@ export function TaskItem({
   onDelete,
   onAddPrompt,
   onUpdatePrompt,
+  onSetPromptExecuted,
   onDeletePrompt,
   onAddSubtask,
   onToggleSubtask,
@@ -128,6 +130,7 @@ export function TaskItem({
           prompts={task.prompts}
           onAdd={onAddPrompt}
           onUpdate={onUpdatePrompt}
+          onSetExecuted={onSetPromptExecuted}
           onDelete={onDeletePrompt}
         />
 
