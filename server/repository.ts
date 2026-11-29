@@ -31,6 +31,7 @@ interface TaskRow {
   priority: Priority
   status: TaskStatus
   category_id: string | null
+  scheduled_at: string
   created_at: string
   updated_at: string
 }
@@ -153,6 +154,7 @@ function toTask(row: TaskRow, subtasks: Subtask[], prompts: Prompt[]): Task {
     priority: row.priority,
     status: row.status,
     categoryId: row.category_id,
+    scheduledAt: row.scheduled_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     subtasks,
@@ -320,14 +322,15 @@ export async function createTask(input: TaskInput): Promise<Task> {
     priority: input.priority,
     status: input.status,
     categoryId: input.categoryId,
+    scheduledAt: input.scheduledAt,
     createdAt: timestamp,
     updatedAt: timestamp,
     subtasks: [],
     prompts: [],
   }
   await change(
-    `INSERT INTO tasks (id, title, description, priority, status, category_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (id, title, description, priority, status, category_id, scheduled_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
       task.title,
@@ -335,6 +338,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
       task.priority,
       task.status,
       task.categoryId,
+      task.scheduledAt,
       timestamp,
       timestamp,
     ],
@@ -350,6 +354,7 @@ export async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
     priority: patch.priority,
     status: patch.status,
     category_id: patch.categoryId,
+    scheduled_at: patch.scheduledAt,
     updated_at: now(),
   })
   if (statement && (await change(statement.sql, statement.args)) === 0) throw notFound()
@@ -463,8 +468,8 @@ export async function importData(payload: ImportPayload): Promise<void> {
     const categoryId =
       task.categoryId !== null && knownCategories.has(task.categoryId) ? task.categoryId : null
     statements.push({
-      sql: `INSERT OR IGNORE INTO tasks (id, title, description, priority, status, category_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      sql: `INSERT OR IGNORE INTO tasks (id, title, description, priority, status, category_id, scheduled_at, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         task.id,
         task.title,
@@ -472,6 +477,7 @@ export async function importData(payload: ImportPayload): Promise<void> {
         task.priority,
         task.status,
         categoryId,
+        task.scheduledAt,
         task.createdAt,
         task.updatedAt,
       ],

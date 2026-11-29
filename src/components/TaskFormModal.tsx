@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { formatScheduledAt, fromDateTimeInputValue, toDateTimeInputValue } from '../dateUtils'
 import { STATUS_LABELS } from '../labels'
 import { TASK_STATUSES, type Category, type Priority, type Task, type TaskDraft, type TaskStatus } from '../types'
 import { XIcon } from './icons'
@@ -34,6 +35,10 @@ export function TaskFormModal({
   const [categoryId, setCategoryId] = useState<string | null>(
     task ? task.categoryId : defaultCategoryId,
   )
+  // A new task starts at the current date and time; the user can change it.
+  const [scheduledInput, setScheduledInput] = useState(() =>
+    toDateTimeInputValue(task ? task.scheduledAt : new Date().toISOString()),
+  )
   const [submitting, setSubmitting] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
 
@@ -49,13 +54,23 @@ export function TaskFormModal({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  const canSubmit = title.trim() !== '' && !submitting
+  const scheduledAt = fromDateTimeInputValue(scheduledInput)
+  const canSubmit = title.trim() !== '' && scheduledAt !== null && !submitting
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || scheduledAt === null) return
+    // Keep the stored instant when the date was not touched, so seconds are not rounded away.
+    const keepOriginal = task !== null && scheduledInput === toDateTimeInputValue(task.scheduledAt)
     setSubmitting(true)
-    const ok = await onSubmit({ title, description, priority, status, categoryId })
+    const ok = await onSubmit({
+      title,
+      description,
+      priority,
+      status,
+      categoryId,
+      scheduledAt: keepOriginal ? task.scheduledAt : scheduledAt,
+    })
     if (!ok) setSubmitting(false)
   }
 
@@ -98,6 +113,20 @@ export function TaskFormModal({
               placeholder="جزئیات بیشتر..."
               maxLength={2000}
             />
+          </label>
+
+          <label className="field">
+            <span className="field-label">تاریخ و ساعت</span>
+            <input
+              type="datetime-local"
+              className="field-date"
+              value={scheduledInput}
+              onChange={(event) => setScheduledInput(event.target.value)}
+              required
+            />
+            {scheduledAt !== null && (
+              <span className="field-hint">نمایش شمسی: {formatScheduledAt(scheduledAt)}</span>
+            )}
           </label>
 
           <label className="field">

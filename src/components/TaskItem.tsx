@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type MouseEvent } from 'react'
 import type { Category, Task, TaskStatus } from '../types'
+import { formatScheduledAt } from '../dateUtils'
 import { getTaskProgress, isTaskDone } from '../taskUtils'
 import { PriorityBadge } from './PriorityBadge'
 import { ProgressBar } from './ProgressBar'
@@ -11,6 +12,9 @@ import { ChevronDownIcon, EditIcon, PlusIcon, TrashIcon } from './icons'
 interface TaskItemProps {
   task: Task
   category: Category | undefined
+  /** Open state is owned by the list, so the "expand all" control can change it. */
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
   onStatusChange: (status: TaskStatus) => void
   onEdit: () => void
   onDelete: () => void
@@ -27,6 +31,8 @@ interface TaskItemProps {
 export function TaskItem({
   task,
   category,
+  expanded,
+  onExpandedChange,
   onStatusChange,
   onEdit,
   onDelete,
@@ -39,7 +45,6 @@ export function TaskItem({
   onEditSubtask,
   onDeleteSubtask,
 }: TaskItemProps) {
-  const [expanded, setExpanded] = useState(false)
   const [newSubtask, setNewSubtask] = useState('')
   const progress = getTaskProgress(task)
   const done = isTaskDone(task)
@@ -50,7 +55,7 @@ export function TaskItem({
     if (target.closest('button, a, input, select, textarea, label, .status-control, .task-details')) return
     // Don't collapse while the user is selecting text.
     if (window.getSelection()?.toString()) return
-    setExpanded((value) => !value)
+    onExpandedChange(!expanded)
   }
 
   const submitNewSubtask = () => {
@@ -58,11 +63,13 @@ export function TaskItem({
     if (!title) return
     onAddSubtask(title)
     setNewSubtask('')
-    setExpanded(true)
+    onExpandedChange(true)
   }
 
+  const classes = ['task-item', done && 'task-done', expanded && 'is-expanded'].filter(Boolean)
+
   return (
-    <li className={`task-item${done ? ' task-done' : ''}`} onClick={handleCardClick}>
+    <li className={classes.join(' ')} onClick={handleCardClick}>
       <div className="task-main">
         <div className="task-content">
           <div className="task-row">
@@ -80,6 +87,9 @@ export function TaskItem({
           </div>
           <div className="task-row task-meta">
             <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
+            <time className="task-date" dateTime={task.scheduledAt}>
+              {formatScheduledAt(task.scheduledAt)}
+            </time>
             <ProgressBar
               percent={progress.percent}
               completed={progress.completed}
@@ -108,7 +118,7 @@ export function TaskItem({
           <button
             type="button"
             className={`icon-button icon-button-small chevron${expanded ? ' chevron-open' : ''}`}
-            onClick={() => setExpanded((value) => !value)}
+            onClick={() => onExpandedChange(!expanded)}
             aria-expanded={expanded}
             aria-label={expanded ? 'پنهان کردن جزئیات' : 'نمایش جزئیات'}
           >

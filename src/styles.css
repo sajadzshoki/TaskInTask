@@ -312,6 +312,11 @@ textarea:focus-visible {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
 }
 
+/* An open card takes the full row, so the other cards keep their places in the grid. */
+.task-item.is-expanded {
+  grid-column: 1 / -1;
+}
+
 .task-main {
   display: flex;
   align-items: flex-start;
@@ -1122,7 +1127,8 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
-.field-select {
+.field-select,
+.field-date {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1416,3 +1422,85 @@ textarea:focus-visible {
   width: 100%;
   padding: 10px 14px;
 }
+
+/* ===== Filters ===== */
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.filter-select {
+  width: auto;
+  min-width: 200px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.date-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.date-filter-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.date-filter-field input {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+}
+
+.date-filter-field input:focus {
+  border-color: var(--accent);
+}
+
+.expand-all {
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.expand-all:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.expand-all-icon {
+  display: inline-flex;
+  transition: transform 0.15s ease;
+}
+
+.expand-all-icon-open {
+  transform: rotate(180deg);
+}
+
+/* ===== Dates ===== */
+
+.task-date {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.field-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
