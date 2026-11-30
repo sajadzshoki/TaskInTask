@@ -1112,8 +1112,7 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
-.field-select,
-.field-date {
+.field-select {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1124,6 +1123,48 @@ textarea:focus-visible {
   padding: 8px 10px;
   outline: none;
   text-align: start;
+}
+
+.date-time-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.date-time-field .date-picker {
+  flex: 1;
+  min-width: 170px;
+}
+
+.date-time-field .date-picker-trigger {
+  width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.time-select-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.time-select {
+  width: auto;
+  min-width: 72px;
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.time-select-separator {
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 .field-select:focus {
@@ -1651,10 +1692,5 @@ textarea:focus-visible {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.field-hint {
-  font-size: 12px;
-  color: var(--text-muted);
 }
 

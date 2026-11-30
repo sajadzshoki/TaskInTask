@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   gregorianToJalali,
   jalaliDaysInMonth,
@@ -63,23 +63,24 @@ export function PersianDatePicker({ value, onChange, label, min, max }: PersianD
   const popoverId = useId()
 
   // Close on an outside click, or on Escape (returning focus to the field).
+  // Close on an outside click.
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
     document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
+    return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
+
+  // Escape closes the calendar only. It stops here, so a surrounding dialog stays open.
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!open || event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
 
   const toggle = () => {
     if (!open) setView(viewFor(value))
@@ -111,7 +112,7 @@ export function PersianDatePicker({ value, onChange, label, min, max }: PersianD
   }
 
   return (
-    <div className="date-picker" ref={rootRef}>
+    <div className="date-picker" ref={rootRef} onKeyDown={handleKeyDown}>
       <button
         ref={triggerRef}
         type="button"
