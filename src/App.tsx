@@ -3,13 +3,20 @@ import type { Task, TaskDraft, TaskStatus } from './types'
 import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
-import { filterByCategory, filterByDate, filterByStatus, filterTasks, getOverallProgress } from './taskUtils'
+import {
+  favoritesFirst,
+  filterByCategory,
+  filterByDate,
+  filterByStatus,
+  filterTasks,
+  getOverallProgress,
+} from './taskUtils'
 import { Header } from './components/Header'
 import { SearchBar } from './components/SearchBar'
 import { CategoryBar } from './components/CategoryBar'
 import { StatusFilter } from './components/StatusFilter'
 import { DateFilter, type DateRange } from './components/DateFilter'
-import { ExpandAllButton } from './components/ExpandAllButton'
+import { ExpandControls } from './components/ExpandControls'
 import { CategoryManagerModal } from './components/CategoryManagerModal'
 import { TaskItem } from './components/TaskItem'
 import { TaskFormModal } from './components/TaskFormModal'
@@ -43,13 +50,15 @@ export default function App() {
   )
   const visibleTasks = useMemo(
     () =>
-      filterTasks(
-        filterByDate(
-          filterByStatus(filterByCategory(tasks, activeCategoryId), statusFilter),
-          dateRange.from,
-          dateRange.to,
+      favoritesFirst(
+        filterTasks(
+          filterByDate(
+            filterByStatus(filterByCategory(tasks, activeCategoryId), statusFilter),
+            dateRange.from,
+            dateRange.to,
+          ),
+          query,
         ),
-        query,
       ),
     [tasks, activeCategoryId, statusFilter, dateRange, query],
   )
@@ -64,15 +73,14 @@ export default function App() {
       return next
     })
 
-  const allVisibleExpanded =
-    visibleTasks.length > 0 && visibleTasks.every((task) => expandedIds.has(task.id))
+  const openVisibleCount = visibleTasks.filter((task) => expandedIds.has(task.id)).length
 
-  const toggleAllVisible = () =>
+  const setAllVisibleExpanded = (expanded: boolean) =>
     setExpandedIds((prev) => {
       const next = new Set(prev)
       for (const task of visibleTasks) {
-        if (allVisibleExpanded) next.delete(task.id)
-        else next.add(task.id)
+        if (expanded) next.add(task.id)
+        else next.delete(task.id)
       }
       return next
     })
@@ -142,6 +150,7 @@ export default function App() {
             expanded={expandedIds.has(task.id)}
             onExpandedChange={(expanded) => setTaskExpanded(task.id, expanded)}
             onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
+            onToggleFavorite={(favorite) => void workspace.updateTask(task.id, { favorite })}
             onEdit={() => setTaskModal({ task })}
             onDelete={() => void workspace.deleteTask(task.id)}
             onAddPrompt={(title, content) => workspace.createPrompt(task.id, { title, content })}
@@ -201,10 +210,11 @@ export default function App() {
             <div className="filter-bar">
               <StatusFilter tasks={tasks} activeStatus={statusFilter} onSelect={setStatusFilter} />
               <DateFilter value={dateRange} onChange={setDateRange} />
-              <ExpandAllButton
-                allExpanded={allVisibleExpanded}
-                disabled={visibleTasks.length === 0}
-                onToggle={toggleAllVisible}
+              <ExpandControls
+                count={visibleTasks.length}
+                openCount={openVisibleCount}
+                onExpandAll={() => setAllVisibleExpanded(true)}
+                onCollapseAll={() => setAllVisibleExpanded(false)}
               />
             </div>
           </>

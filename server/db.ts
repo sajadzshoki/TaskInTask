@@ -24,6 +24,7 @@ const SCHEMA: string[] = [
                    ('not_started', 'prompt_provided', 'prompt_not_provided', 'completed', 'tested')),
      category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
      scheduled_at TEXT NOT NULL DEFAULT '',
+     favorite    INTEGER NOT NULL DEFAULT 0,
      created_at  TEXT NOT NULL,
      updated_at  TEXT NOT NULL
    )`,
@@ -89,6 +90,7 @@ async function addColumnIfMissing(
 async function migrate(db: Client): Promise<void> {
   await addColumnIfMissing(db, 'prompts', 'executed', 'INTEGER NOT NULL DEFAULT 0')
   await addColumnIfMissing(db, 'tasks', 'scheduled_at', "TEXT NOT NULL DEFAULT ''")
+  await addColumnIfMissing(db, 'tasks', 'favorite', 'INTEGER NOT NULL DEFAULT 0')
   // Tasks that predate scheduled_at use their creation time. Runs every time; it is a no-op once filled.
   await db.execute("UPDATE tasks SET scheduled_at = created_at WHERE scheduled_at = ''")
 }

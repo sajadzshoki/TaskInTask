@@ -10,6 +10,7 @@
   --bg: #f7f8fa;
   --surface: #ffffff;
   --surface-hover: #f1f3f6;
+  --favorite: #d97706;
   --border: #e4e7ec;
   --text: #101828;
   --text-muted: #667085;
@@ -33,6 +34,7 @@
   --bg: #0e1014;
   --surface: #161922;
   --surface-hover: #1f232e;
+  --favorite: #fbbf24;
   --border: #282d39;
   --text: #e8eaf0;
   --text-muted: #98a1b0;
@@ -312,11 +314,6 @@ textarea:focus-visible {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
 }
 
-/* An open card takes the full row, so the other cards keep their places in the grid. */
-.task-item.is-expanded {
-  grid-column: 1 / -1;
-}
-
 .task-main {
   display: flex;
   align-items: flex-start;
@@ -326,14 +323,6 @@ textarea:focus-visible {
 .task-content {
   flex: 1;
   min-width: 0;
-}
-
-.task-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
 }
 
 .task-title {
@@ -1058,10 +1047,6 @@ textarea:focus-visible {
 
 /* ===== Status ===== */
 
-.task-meta {
-  margin-bottom: 0;
-}
-
 .status-control {
   --status-color: var(--status-not-started);
   position: relative;
@@ -1127,8 +1112,7 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
-.field-select,
-.field-date {
+.field-select {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1139,6 +1123,48 @@ textarea:focus-visible {
   padding: 8px 10px;
   outline: none;
   text-align: start;
+}
+
+.date-time-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.date-time-field .date-picker {
+  flex: 1;
+  min-width: 170px;
+}
+
+.date-time-field .date-picker-trigger {
+  width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.time-select-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.time-select {
+  width: auto;
+  min-width: 72px;
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.time-select-separator {
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 .field-select:focus {
@@ -1456,51 +1482,215 @@ textarea:focus-visible {
   color: var(--text-muted);
 }
 
-.date-filter-field input {
-  font: inherit;
-  font-size: 13px;
-  padding: 5px 10px;
+/* ===== Expand / collapse all ===== */
+
+.expand-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.expand-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.expand-control:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ===== Persian date picker ===== */
+
+.date-picker {
+  position: relative;
+}
+
+.date-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 150px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
   color: var(--text);
-  outline: none;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
 
-.date-filter-field input:focus {
+.date-picker-trigger:hover {
+  background: var(--surface-hover);
+}
+
+.date-picker-trigger[aria-expanded='true'] {
   border-color: var(--accent);
 }
 
-.expand-all {
-  gap: 6px;
-  margin-inline-start: auto;
-}
-
-.expand-all:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.expand-all-icon {
-  display: inline-flex;
+.date-picker-trigger svg {
+  color: var(--text-muted);
   transition: transform 0.15s ease;
 }
 
-.expand-all-icon-open {
+.date-picker-trigger[aria-expanded='true'] svg {
   transform: rotate(180deg);
+}
+
+.date-picker-placeholder {
+  color: var(--text-muted);
+}
+
+.date-picker-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 30;
+  width: 290px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.date-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.date-picker-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.date-picker-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.date-picker-nav:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.date-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.date-picker-weekday {
+  padding: 4px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.date-picker-day {
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.date-picker-day:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.date-picker-day.is-today {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.date-picker-day.is-selected {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.date-picker-day:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.date-picker-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
 }
 
 /* ===== Dates ===== */
 
+/* Card layout: title and tags on top; status on the right, date and progress on the left. */
+
+.task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+}
+
+.task-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.task-footer-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 16px;
+  margin-inline-start: auto;
+}
+
+.task-item.is-favorite {
+  border-color: color-mix(in srgb, var(--favorite) 45%, var(--border));
+}
+
+.favorite-button {
+  color: var(--text-muted);
+}
+
+.favorite-button:hover,
+.favorite-button.is-favorite {
+  color: var(--favorite);
+}
+
 .task-date {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.field-hint {
-  font-size: 12px;
-  color: var(--text-muted);
 }
 

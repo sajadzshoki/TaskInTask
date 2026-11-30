@@ -132,6 +132,10 @@ const parseExecuted = (value: unknown): boolean => {
 const parsePriority = (value: unknown): Priority => oneOf(value, PRIORITIES, 'invalid_priority')
 const parseStatus = (value: unknown): TaskStatus => oneOf(value, TASK_STATUSES, 'invalid_status')
 const parseCategoryId = (value: unknown) => nullableId(value, 'invalid_category')
+const parseFavorite = (value: unknown): boolean => {
+  if (typeof value !== 'boolean') throw invalid('invalid_favorite')
+  return value
+}
 /** Stores the instant in canonical UTC form, so the client's time zone never reaches the database. */
 const parseScheduledAt = (value: unknown): string => {
   if (typeof value !== 'string' || value.length > 40) throw invalid('invalid_scheduled_at')
@@ -190,6 +194,7 @@ function parseTaskPatch(body: Body): TaskPatch {
     status: field(body, 'status', parseStatus),
     categoryId: field(body, 'categoryId', parseCategoryId),
     scheduledAt: field(body, 'scheduledAt', parseScheduledAt),
+    favorite: field(body, 'favorite', parseFavorite),
   }
 }
 
@@ -233,6 +238,8 @@ function parseImport(body: Body): ImportPayload {
       // Exports from before this field existed: the creation time is the best known date.
       scheduledAt:
         task.scheduledAt === undefined ? isoDate(task.createdAt) : parseScheduledAt(task.scheduledAt),
+      // Exports from before this field existed: not starred.
+      favorite: task.favorite === true,
       createdAt: isoDate(task.createdAt),
       updatedAt: isoDate(task.updatedAt),
       subtasks: subtasks.map((rawSubtask) => {

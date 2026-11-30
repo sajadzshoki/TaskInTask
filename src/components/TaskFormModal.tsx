@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { formatScheduledAt, fromDateTimeInputValue, toDateTimeInputValue } from '../dateUtils'
+import { fromDateTimeInputValue, toDateTimeInputValue } from '../dateUtils'
 import { STATUS_LABELS } from '../labels'
 import { TASK_STATUSES, type Category, type Priority, type Task, type TaskDraft, type TaskStatus } from '../types'
+import { PersianDateTimeField } from './PersianDateTimeField'
 import { XIcon } from './icons'
 
 interface TaskFormModalProps {
@@ -48,7 +49,8 @@ export function TaskFormModal({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      // The date picker handles Escape itself while its calendar is open.
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
@@ -115,19 +117,10 @@ export function TaskFormModal({
             />
           </label>
 
-          <label className="field">
+          <div className="field">
             <span className="field-label">تاریخ و ساعت</span>
-            <input
-              type="datetime-local"
-              className="field-date"
-              value={scheduledInput}
-              onChange={(event) => setScheduledInput(event.target.value)}
-              required
-            />
-            {scheduledAt !== null && (
-              <span className="field-hint">نمایش شمسی: {formatScheduledAt(scheduledAt)}</span>
-            )}
-          </label>
+            <PersianDateTimeField label="تاریخ" value={scheduledInput} onChange={setScheduledInput} />
+          </div>
 
           <label className="field">
             <span className="field-label">دسته</span>

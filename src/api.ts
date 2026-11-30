@@ -1,4 +1,4 @@
-import type { AppState, Category, Task, TaskDraft } from './types'
+import type { AppState, Category, Task, TaskChange, TaskDraft } from './types'
 
 /** Thrown for any failed request; `code` is the server's machine-readable error. */
 export class ApiError extends Error {
@@ -67,7 +67,7 @@ export const api = {
   deleteCategory: (id: string) => request<void>('DELETE', `/categories/${segment(id)}`),
 
   createTask: (draft: TaskDraft) => request<Task>('POST', '/tasks', draft),
-  updateTask: (id: string, patch: Partial<TaskDraft>) =>
+  updateTask: (id: string, patch: TaskChange) =>
     request<Task>('PATCH', `/tasks/${segment(id)}`, patch),
   deleteTask: (id: string) => request<void>('DELETE', `/tasks/${segment(id)}`),
 

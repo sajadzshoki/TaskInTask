@@ -7,15 +7,16 @@ import { ProgressBar } from './ProgressBar'
 import { PromptList } from './PromptList'
 import { StatusSelect } from './StatusSelect'
 import { SubtaskItem } from './SubtaskItem'
-import { ChevronDownIcon, EditIcon, PlusIcon, TrashIcon } from './icons'
+import { ChevronDownIcon, EditIcon, PlusIcon, StarIcon, TrashIcon } from './icons'
 
 interface TaskItemProps {
   task: Task
   category: Category | undefined
-  /** Open state is owned by the list, so the "expand all" control can change it. */
+  /** Open state is owned by the list, so the "expand all" controls can change it. */
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
   onStatusChange: (status: TaskStatus) => void
+  onToggleFavorite: (favorite: boolean) => void
   onEdit: () => void
   onDelete: () => void
   onAddPrompt: (title: string, content: string) => Promise<boolean>
@@ -34,6 +35,7 @@ export function TaskItem({
   expanded,
   onExpandedChange,
   onStatusChange,
+  onToggleFavorite,
   onEdit,
   onDelete,
   onAddPrompt,
@@ -66,39 +68,54 @@ export function TaskItem({
     onExpandedChange(true)
   }
 
-  const classes = ['task-item', done && 'task-done', expanded && 'is-expanded'].filter(Boolean)
+  const classes = [
+    'task-item',
+    done && 'task-done',
+    expanded && 'is-expanded',
+    task.favorite && 'is-favorite',
+  ].filter(Boolean)
 
   return (
     <li className={classes.join(' ')} onClick={handleCardClick}>
       <div className="task-main">
         <div className="task-content">
-          <div className="task-row">
+          <div className="task-head">
             <span className="task-title">{task.title}</span>
-            <PriorityBadge priority={task.priority} />
-            {category && (
-              <span
-                className="category-tag"
-                style={{ '--chip-color': category.color } as CSSProperties}
-              >
-                <span className="chip-dot" aria-hidden="true" />
-                {category.name}
-              </span>
-            )}
+            <div className="task-tags">
+              <PriorityBadge priority={task.priority} />
+              {category && (
+                <span className="category-tag" style={{ '--chip-color': category.color } as CSSProperties}>
+                  <span className="chip-dot" aria-hidden="true" />
+                  {category.name}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="task-row task-meta">
+
+          <div className="task-footer">
             <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
-            <time className="task-date" dateTime={task.scheduledAt}>
-              {formatScheduledAt(task.scheduledAt)}
-            </time>
-            <ProgressBar
-              percent={progress.percent}
-              completed={progress.completed}
-              total={progress.total}
-            />
+            <div className="task-footer-end">
+              <time className="task-date" dateTime={task.scheduledAt}>
+                {formatScheduledAt(task.scheduledAt)}
+              </time>
+              <ProgressBar percent={progress.percent} completed={progress.completed} total={progress.total} />
+            </div>
           </div>
         </div>
 
         <div className="item-actions">
+          <button
+            type="button"
+            className={`icon-button icon-button-small favorite-button${task.favorite ? ' is-favorite' : ''}`}
+            onClick={() => onToggleFavorite(!task.favorite)}
+            aria-label={
+              task.favorite
+                ? `حذف «${task.title}» از موارد مورد علاقه`
+                : `افزودن «${task.title}» به موارد مورد علاقه`
+            }
+          >
+            <StarIcon size={15} filled={task.favorite} />
+          </button>
           <button
             type="button"
             className="icon-button icon-button-small"
@@ -137,12 +154,12 @@ export function TaskItem({
           )}
 
           <PromptList
-          prompts={task.prompts}
-          onAdd={onAddPrompt}
-          onUpdate={onUpdatePrompt}
-          onSetExecuted={onSetPromptExecuted}
-          onDelete={onDeletePrompt}
-        />
+            prompts={task.prompts}
+            onAdd={onAddPrompt}
+            onUpdate={onUpdatePrompt}
+            onSetExecuted={onSetPromptExecuted}
+            onDelete={onDeletePrompt}
+          />
 
           <p className="subsection-title">زیرتسک‌ها</p>
           {task.subtasks.length > 0 && (
@@ -171,15 +188,10 @@ export function TaskItem({
               }}
               aria-label={`افزودن زیرتسک به «${task.title}»`}
             />
-            <button
-              type="button"
-              className="button button-small"
-              onClick={submitNewSubtask}
-              disabled={newSubtask.trim() === ''}
-            >
+            <button type="button" className="button button-small" onClick={submitNewSubtask} disabled={newSubtask.trim() === ''}>
               افزودن
             </button>
-        </div>
+          </div>
         </div>
       </div>
     </li>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { pickCategoryColor } from '../categoryColors'
-import type { Category, Task, TaskDraft } from '../types'
+import type { Category, Task, TaskChange, TaskDraft } from '../types'
 
 export const LOAD_ERROR_MESSAGE = 'اتصال به سرور برقرار نشد.'
 export const ACTION_ERROR_MESSAGE = 'ذخیره تغییرات انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.'
@@ -90,7 +90,7 @@ export function useWorkspace() {
   )
 
   const updateTask = useCallback(
-    (id: string, patch: Partial<TaskDraft>) =>
+    (id: string, patch: TaskChange) =>
       run(async () => {
         const task = await api.updateTask(id, patch)
         setTasks((prev) => prev.map((item) => (item.id === id ? task : item)))
