@@ -41,3 +41,24 @@ export function fromDateTimeInputValue(value: string): string | null {
   const time = new Date(value).getTime()
   return Number.isNaN(time) ? null : new Date(time).toISOString()
 }
+
+// ----- Calendar-day keys ("YYYY-MM-DD") used by the date filter -----
+
+const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** Parses a "YYYY-MM-DD" key into calendar parts, or null if malformed. */
+export function parseDayKey(key: string): { year: number; month: number; day: number } | null {
+  const match = DAY_KEY.exec(key)
+  if (!match) return null
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }
+}
+
+export function toDayKey(year: number, month: number, day: number): string {
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
+/** Today's local calendar day as "YYYY-MM-DD". */
+export function todayDayKey(): string {
+  const now = new Date()
+  return toDayKey(now.getFullYear(), now.getMonth() + 1, now.getDate())
+}

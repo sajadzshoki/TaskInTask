@@ -83,7 +83,7 @@ turso db tokens create task-manager       # مقدار TURSO_AUTH_TOKEN
 | PATCH | `/api/categories/:id` | تغییر نام یا رنگ |
 | DELETE | `/api/categories/:id` | حذف دسته (تسک‌ها بدون دسته می‌شوند) |
 | POST | `/api/tasks` | ساخت تسک (`scheduledAt` اختیاری؛ پیش‌فرض: زمان فعلی) |
-| PATCH | `/api/tasks/:id` | ویرایش تسک (از جمله `status`، `categoryId` و `scheduledAt`) |
+| PATCH | `/api/tasks/:id` | ویرایش تسک (از جمله `status`، `categoryId`، `scheduledAt` و `favorite`) |
 | DELETE | `/api/tasks/:id` | حذف تسک و زیرتسک‌هایش |
 | POST | `/api/tasks/:id/subtasks` | افزودن زیرتسک |
 | PATCH | `/api/subtasks/:id` | تغییر عنوان یا وضعیت انجام |

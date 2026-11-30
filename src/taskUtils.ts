@@ -80,3 +80,8 @@ export function filterTasks(tasks: Task[], query: string): Task[] {
       task.subtasks.some((subtask) => subtask.title.toLowerCase().includes(q)),
   )
 }
+
+/** Starred tasks first. Keeps the existing order inside each group. */
+export function favoritesFirst(tasks: Task[]): Task[] {
+  return [...tasks.filter((task) => task.favorite), ...tasks.filter((task) => !task.favorite)]
+}

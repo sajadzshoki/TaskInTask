@@ -58,6 +58,8 @@ export interface Task {
   categoryId: string | null
   /** The date and time the task is for (ISO 8601). Defaults to the time it was created. */
   scheduledAt: string
+  /** Starred tasks are listed first. */
+  favorite: boolean
   createdAt: string
   updatedAt: string
   subtasks: Subtask[]

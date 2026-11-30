@@ -158,3 +158,36 @@ export function RefreshIcon({ size = 18 }: IconProps) {
     </svg>
   )
 }
+
+export function ChevronRightIcon({ size = 18 }: IconProps) {
+  return (
+    <svg {...svgProps(size)}>
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
+  )
+}
+
+export function ChevronLeftIcon({ size = 18 }: IconProps) {
+  return (
+    <svg {...svgProps(size)}>
+      <polyline points="15 18 9 12 15 6" />
+    </svg>
+  )
+}
+
+export function ChevronUpIcon({ size = 18 }: IconProps) {
+  return (
+    <svg {...svgProps(size)}>
+      <polyline points="18 15 12 9 6 15" />
+    </svg>
+  )
+}
+
+export function StarIcon({ size = 18, filled = false }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svgProps(size)} fill={filled ? 'currentColor' : 'none'}>
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+    </svg>
+  )
+}
+
