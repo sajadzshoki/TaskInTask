@@ -153,14 +153,6 @@ export function TaskItem({
             <p className="task-description task-description-empty">بدون توضیحات</p>
           )}
 
-          <PromptList
-            prompts={task.prompts}
-            onAdd={onAddPrompt}
-            onUpdate={onUpdatePrompt}
-            onSetExecuted={onSetPromptExecuted}
-            onDelete={onDeletePrompt}
-          />
-
           <p className="subsection-title">زیرتسک‌ها</p>
           {task.subtasks.length > 0 && (
             <ul className="subtask-list">
@@ -192,6 +184,14 @@ export function TaskItem({
               افزودن
             </button>
           </div>
+
+          <PromptList
+            prompts={task.prompts}
+            onAdd={onAddPrompt}
+            onUpdate={onUpdatePrompt}
+            onSetExecuted={onSetPromptExecuted}
+            onDelete={onDeletePrompt}
+          />
         </div>
       </div>
     </li>
