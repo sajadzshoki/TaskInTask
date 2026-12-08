@@ -7,7 +7,7 @@ import { ProgressBar } from './ProgressBar'
 import { PromptList } from './PromptList'
 import { StatusSelect } from './StatusSelect'
 import { SubtaskItem } from './SubtaskItem'
-import { ChevronDownIcon, EditIcon, PlusIcon, StarIcon, TrashIcon } from './icons'
+import { CalendarIcon, ChevronDownIcon, EditIcon, PlusIcon, StarIcon, TrashIcon } from './icons'
 
 interface TaskItemProps {
   task: Task
@@ -92,14 +92,16 @@ export function TaskItem({
             </div>
           </div>
 
+          {/* Right: when and how far. Left: status. The footer is laid out right to left. */}
           <div className="task-footer">
-            <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
-            <div className="task-footer-end">
+            <div className="task-footer-meta">
               <time className="task-date" dateTime={task.scheduledAt}>
-                {formatScheduledAt(task.scheduledAt)}
+                <CalendarIcon size={13} />
+                <span>{formatScheduledAt(task.scheduledAt)}</span>
               </time>
               <ProgressBar percent={progress.percent} completed={progress.completed} total={progress.total} />
             </div>
+            <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
           </div>
         </div>
 

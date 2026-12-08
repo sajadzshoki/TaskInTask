@@ -12,6 +12,7 @@ const SCHEMA: string[] = [
      id         TEXT PRIMARY KEY,
      name       TEXT NOT NULL,
      color      TEXT NOT NULL,
+     position   INTEGER NOT NULL DEFAULT 0,
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL
    )`,
@@ -71,7 +72,7 @@ export function getDb(): Client {
  */
 async function addColumnIfMissing(
   db: Client,
-  table: 'prompts' | 'tasks',
+  table: 'categories' | 'prompts' | 'tasks',
   column: string,
   definition: string,
 ): Promise<boolean> {
@@ -88,6 +89,8 @@ async function addColumnIfMissing(
 }
 
 async function migrate(db: Client): Promise<void> {
+  // Existing categories get position 0 and keep their creation order until they are first reordered.
+  await addColumnIfMissing(db, 'categories', 'position', 'INTEGER NOT NULL DEFAULT 0')
   await addColumnIfMissing(db, 'prompts', 'executed', 'INTEGER NOT NULL DEFAULT 0')
   await addColumnIfMissing(db, 'tasks', 'scheduled_at', "TEXT NOT NULL DEFAULT ''")
   await addColumnIfMissing(db, 'tasks', 'favorite', 'INTEGER NOT NULL DEFAULT 0')

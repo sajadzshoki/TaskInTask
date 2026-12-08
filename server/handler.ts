@@ -8,6 +8,7 @@ import {
   PRIORITIES,
   TASK_STATUSES,
   type Priority,
+  type TaskFilters,
   type TaskStatus,
 } from '../shared/model.js'
 import {
@@ -17,8 +18,11 @@ import {
   deleteCategory,
   deleteSubtask,
   deleteTask,
-  getState,
+  exportData,
+  getWorkspaceState,
   importData,
+  listTasks,
+  reorderCategories,
   updateCategory,
   updateSubtask,
   updateTask,
@@ -147,6 +151,46 @@ const parseCategoryName = (value: unknown) =>
   text(value, 'invalid_name', MAX_CATEGORY_NAME_LENGTH)
 const parseSubtaskTitle = (value: unknown) =>
   text(value, 'invalid_title', MAX_SUBTASK_TITLE_LENGTH)
+const MAX_SEARCH_LENGTH = 200
+const MAX_ORDER_LENGTH = 500
+
+/** Reads the task list query string. Every parameter is optional. */
+function parseListQuery(query: URLSearchParams): { page: number; filters: TaskFilters } {
+  const rawPage = query.get('page') ?? '1'
+  if (!/^[1-9]\d{0,5}$/.test(rawPage)) throw invalid('invalid_page')
+
+  const rawCategory = query.get('category')
+  const rawStatus = query.get('status')
+  const rawFrom = query.get('from')
+  const rawBefore = query.get('before')
+  const rawSearch = query.get('q')
+
+  return {
+    page: Number(rawPage),
+    filters: {
+      categoryId: rawCategory === null || rawCategory === 'all' ? null : id(rawCategory, 'invalid_category'),
+      status: rawStatus === null || rawStatus === '' ? null : oneOf(rawStatus, TASK_STATUSES, 'invalid_status'),
+      from: rawFrom === null || rawFrom === '' ? '' : parseScheduledAt(rawFrom),
+      before: rawBefore === null || rawBefore === '' ? '' : parseScheduledAt(rawBefore),
+      query: rawSearch === null ? '' : text(rawSearch, 'invalid_query', MAX_SEARCH_LENGTH, { allowEmpty: true }),
+    },
+  }
+}
+
+/** Export scope: a category id, or everything when omitted or "all". */
+function parseExportCategory(query: URLSearchParams): string | null {
+  const raw = query.get('category')
+  if (raw === null || raw === '' || raw === 'all') return null
+  return id(raw, 'invalid_category')
+}
+
+/** The new order of categories: a list of distinct category ids. */
+function parseCategoryOrder(body: Body): string[] {
+  if (!Array.isArray(body.ids) || body.ids.length > MAX_ORDER_LENGTH) throw invalid('invalid_order')
+  const ids = body.ids.map((value) => id(value, 'invalid_order'))
+  if (new Set(ids).size !== ids.length) throw invalid('invalid_order')
+  return ids
+}
 
 function parseCategoryCreate(body: Body) {
   return { name: parseCategoryName(body.name), color: hexColor(body.color) }
@@ -236,8 +280,9 @@ function parseImport(body: Body): ImportPayload {
       status: parseStatus(task.status),
       categoryId: task.categoryId === undefined ? null : parseCategoryId(task.categoryId),
       // Exports from before this field existed: the creation time is the best known date.
+      // Both go through parseScheduledAt so the stored value is always canonical UTC; the date filter relies on that.
       scheduledAt:
-        task.scheduledAt === undefined ? isoDate(task.createdAt) : parseScheduledAt(task.scheduledAt),
+        task.scheduledAt === undefined ? parseScheduledAt(task.createdAt) : parseScheduledAt(task.scheduledAt),
       // Exports from before this field existed: not starred.
       favorite: task.favorite === true,
       createdAt: isoDate(task.createdAt),
@@ -281,15 +326,32 @@ function created(data: unknown): RouteResult {
 
 const noContent: RouteResult = { status: 204 }
 
-async function route(method: string, parts: string[], body: Body): Promise<RouteResult> {
+async function route(
+  method: string,
+  parts: string[],
+  body: Body,
+  query: URLSearchParams,
+): Promise<RouteResult> {
   const [resource, resourceId, child] = parts
 
   if (method === 'GET' && resource === 'state' && parts.length === 1) {
-    return ok(await getState())
+    return ok(await getWorkspaceState())
+  }
+
+  if (method === 'GET' && resource === 'tasks' && parts.length === 1) {
+    const { page, filters } = parseListQuery(query)
+    return ok(await listTasks(filters, page))
+  }
+
+  if (method === 'GET' && resource === 'export' && parts.length === 1) {
+    return ok(await exportData(parseExportCategory(query)))
   }
 
   if (resource === 'categories' && parts.length === 1 && method === 'POST') {
     return created(await createCategory(parseCategoryCreate(body)))
+  }
+  if (resource === 'categories' && resourceId === 'reorder' && parts.length === 2 && method === 'POST') {
+    return ok(await reorderCategories(parseCategoryOrder(body)))
   }
   if (resource === 'categories' && parts.length === 2) {
     const categoryId = id(resourceId, 'invalid_id')
@@ -433,7 +495,7 @@ export async function handleRequest(request: Request): Promise<Response> {
     const method = request.method
     const body =
       method === 'POST' || method === 'PATCH' ? asObject(await readJsonBody(request)) : {}
-    const result = await route(method, segments, body)
+    const result = await route(method, segments, body, new URL(request.url).searchParams)
     return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {

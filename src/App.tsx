@@ -1,68 +1,85 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { api } from './api'
 import type { Task, TaskDraft, TaskStatus } from './types'
+import { TASK_PAGE_SIZE } from './types'
 import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
-import {
-  favoritesFirst,
-  filterByCategory,
-  filterByDate,
-  filterByStatus,
-  filterTasks,
-  getOverallProgress,
-} from './taskUtils'
+import { buildExcelFile, buildJsonFile, downloadFile, exportFileName } from './exportFiles'
 import { Header } from './components/Header'
 import { SearchBar } from './components/SearchBar'
 import { CategoryBar } from './components/CategoryBar'
 import { StatusFilter } from './components/StatusFilter'
-import { DateFilter, type DateRange } from './components/DateFilter'
+import { DateFilter } from './components/DateFilter'
 import { ExpandControls } from './components/ExpandControls'
+import { ExportMenu, type ExportFormat } from './components/ExportMenu'
 import { CategoryManagerModal } from './components/CategoryManagerModal'
 import { TaskItem } from './components/TaskItem'
 import { TaskFormModal } from './components/TaskFormModal'
+import { TaskListSkeleton } from './components/TaskListSkeleton'
+import { Pagination } from './components/Pagination'
 import { EmptyState } from './components/EmptyState'
 import { PlusIcon, XIcon } from './components/icons'
+
+const NO_STATUS_COUNTS: Record<TaskStatus, number> = {
+  not_started: 0,
+  prompt_provided: 0,
+  prompt_not_provided: 0,
+  completed: 0,
+  tested: 0,
+}
+const EXPORT_ERROR_MESSAGE = 'خروجی ساخته نشد. اتصال را بررسی کن و دوباره تلاش کن.'
+const NO_PROGRESS = { completed: 0, total: 0, percent: 0 }
+/** Waits after the last keystroke before searching. */
+const SEARCH_DELAY_MS = 300
 
 export default function App() {
   const { theme, toggleTheme } = useTheme()
   const { logout } = useSession()
   const workspace = useWorkspace()
-  const { status, categories, tasks, actionError, dismissActionError } = workspace
+  const {
+    status,
+    listStatus,
+    categories,
+    stats,
+    tasks,
+    total,
+    filters,
+    setFilters,
+    page,
+    setPage,
+    actionError,
+    dismissActionError,
+  } = workspace
 
-  const [query, setQuery] = useState('')
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
-  const [statusFilter, setStatusFilter] = useState<TaskStatus | null>(null)
-  const [dateRange, setDateRange] = useState<DateRange>({ from: '', to: '' })
+  const [searchText, setSearchText] = useState('')
   /** Open task cards. Kept here so "expand all" can open or close every visible card. */
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
   /** `null` = modal closed; `{ task: null }` = creating; otherwise editing. */
   const [taskModal, setTaskModal] = useState<{ task: Task | null } | null>(null)
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
 
-  // If the selected category was deleted, fall back to "All".
-  const activeCategoryId = categories.some((c) => c.id === selectedCategoryId)
-    ? selectedCategoryId
-    : null
+  // Search runs after the user stops typing, so each keystroke does not reach the server.
+  // Only a real change is applied: setFilters resets the page, so it must not run on mount or on a page change.
+  useEffect(() => {
+    const query = searchText.trim()
+    if (query === filters.query) return
+    const timer = window.setTimeout(() => setFilters({ query }), SEARCH_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [searchText, filters.query, setFilters])
+
+  const activeCategory = categories.find((category) => category.id === filters.categoryId) ?? null
+  const counts = stats?.byCategory ?? {}
+  const pageCount = Math.max(1, Math.ceil(total / TASK_PAGE_SIZE))
 
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   )
-  const visibleTasks = useMemo(
-    () =>
-      favoritesFirst(
-        filterTasks(
-          filterByDate(
-            filterByStatus(filterByCategory(tasks, activeCategoryId), statusFilter),
-            dateRange.from,
-            dateRange.to,
-          ),
-          query,
-        ),
-      ),
-    [tasks, activeCategoryId, statusFilter, dateRange, query],
-  )
-  const overallProgress = useMemo(() => getOverallProgress(tasks), [tasks])
+
+  const openVisibleCount = tasks.filter((task) => expandedIds.has(task.id)).length
 
   const setTaskExpanded = (taskId: string, expanded: boolean) =>
     setExpandedIds((prev) => {
@@ -73,12 +90,10 @@ export default function App() {
       return next
     })
 
-  const openVisibleCount = visibleTasks.filter((task) => expandedIds.has(task.id)).length
-
   const setAllVisibleExpanded = (expanded: boolean) =>
     setExpandedIds((prev) => {
       const next = new Set(prev)
-      for (const task of visibleTasks) {
+      for (const task of tasks) {
         if (expanded) next.add(task.id)
         else next.delete(task.id)
       }
@@ -95,10 +110,23 @@ export default function App() {
     return ok
   }
 
-  const renderContent = () => {
-    if (status === 'loading') {
-      return <EmptyState title="در حال بارگذاری…" />
+  const handleExport = async (format: ExportFormat) => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      const data = await api.exportData(filters.categoryId)
+      const blob = format === 'json' ? buildJsonFile(data) : buildExcelFile(data)
+      downloadFile(blob, exportFileName(activeCategory?.name ?? 'all', format))
+    } catch {
+      setExportError(EXPORT_ERROR_MESSAGE)
+    } finally {
+      setExporting(false)
     }
+  }
+
+  const hasDateRange = filters.from !== '' || filters.to !== ''
+
+  const renderContent = () => {
     if (status === 'error') {
       return (
         <EmptyState title="بارگذاری تسک‌ها انجام نشد" message={`${LOAD_ERROR_MESSAGE} سرور را بررسی کن و دوباره تلاش کن.`}>
@@ -108,24 +136,31 @@ export default function App() {
         </EmptyState>
       )
     }
-    if (tasks.length === 0) {
+    if (status === 'loading' || listStatus === 'loading') {
+      return <TaskListSkeleton />
+    }
+    if (listStatus === 'error') {
       return (
-        <EmptyState
-          title="هنوز تسکی ثبت نکردی"
-          message="برای شروع، اولین تسک را ایجاد کن."
-        />
+        <EmptyState title="این صفحه بارگذاری نشد" message={`${LOAD_ERROR_MESSAGE} دوباره تلاش کن.`}>
+          <button type="button" className="button button-secondary" onClick={() => void workspace.reload()}>
+            تلاش دوباره
+          </button>
+        </EmptyState>
       )
     }
-    if (visibleTasks.length === 0) {
-      if (query.trim() !== '') {
+    if (!stats || stats.total === 0) {
+      return <EmptyState title="هنوز تسکی ثبت نکردی" message="برای شروع، اولین تسک را ایجاد کن." />
+    }
+    if (tasks.length === 0) {
+      if (filters.query !== '') {
         return (
           <EmptyState
             title="تسکی یافت نشد"
-            message={`عبارت «${query}» نتیجه‌ای نداشت؛ عبارت دیگری را جستجو کن.`}
+            message={`عبارت «${filters.query}» نتیجه‌ای نداشت؛ عبارت دیگری را جستجو کن.`}
           />
         )
       }
-      if (statusFilter !== null || dateRange.from !== '' || dateRange.to !== '') {
+      if (filters.status !== null || hasDateRange) {
         return (
           <EmptyState
             title="تسکی با این فیلترها نیست"
@@ -141,35 +176,32 @@ export default function App() {
       )
     }
     return (
-      <ul className="task-list">
-        {visibleTasks.map((task) => (
-          <TaskItem
-            key={task.id}
-            task={task}
-            category={task.categoryId ? categoryById.get(task.categoryId) : undefined}
-            expanded={expandedIds.has(task.id)}
-            onExpandedChange={(expanded) => setTaskExpanded(task.id, expanded)}
-            onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
-            onToggleFavorite={(favorite) => void workspace.updateTask(task.id, { favorite })}
-            onEdit={() => setTaskModal({ task })}
-            onDelete={() => void workspace.deleteTask(task.id)}
-            onAddPrompt={(title, content) => workspace.createPrompt(task.id, { title, content })}
-            onUpdatePrompt={(promptId, title, content) =>
-              workspace.updatePrompt(task.id, promptId, { title, content })
-            }
-            onSetPromptExecuted={(promptId, executed) =>
-              void workspace.setPromptExecuted(task.id, promptId, executed)
-            }
-            onDeletePrompt={(promptId) => void workspace.deletePrompt(task.id, promptId)}
-            onAddSubtask={(title) => void workspace.createSubtask(task.id, title)}
-            onToggleSubtask={(subtaskId, completed) =>
-              void workspace.updateSubtask(task.id, subtaskId, { completed })
-            }
-            onEditSubtask={(subtaskId, title) => void workspace.updateSubtask(task.id, subtaskId, { title })}
-            onDeleteSubtask={(subtaskId) => void workspace.deleteSubtask(task.id, subtaskId)}
-          />
-        ))}
-      </ul>
+      <>
+        <ul className="task-list">
+          {tasks.map((task) => (
+            <TaskItem
+              key={task.id}
+              task={task}
+              category={task.categoryId ? categoryById.get(task.categoryId) : undefined}
+              expanded={expandedIds.has(task.id)}
+              onExpandedChange={(expanded) => setTaskExpanded(task.id, expanded)}
+              onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
+              onToggleFavorite={(favorite) => void workspace.updateTask(task.id, { favorite })}
+              onEdit={() => setTaskModal({ task })}
+              onDelete={() => void workspace.deleteTask(task.id)}
+              onAddPrompt={(title, content) => workspace.createPrompt(task.id, { title, content })}
+              onUpdatePrompt={(promptId, title, content) => workspace.updatePrompt(promptId, { title, content })}
+              onSetPromptExecuted={(promptId, executed) => void workspace.setPromptExecuted(promptId, executed)}
+              onDeletePrompt={(promptId) => void workspace.deletePrompt(promptId)}
+              onAddSubtask={(title) => void workspace.createSubtask(task.id, title)}
+              onToggleSubtask={(subtaskId, completed) => void workspace.updateSubtask(subtaskId, { completed })}
+              onEditSubtask={(subtaskId, title) => void workspace.updateSubtask(subtaskId, { title })}
+              onDeleteSubtask={(subtaskId) => void workspace.deleteSubtask(subtaskId)}
+            />
+          ))}
+        </ul>
+        <Pagination page={page} pageCount={pageCount} total={total} onChange={setPage} />
+      </>
     )
   }
 
@@ -178,7 +210,7 @@ export default function App() {
       <Header
         theme={theme}
         onToggleTheme={toggleTheme}
-        progress={overallProgress}
+        progress={stats?.progress ?? NO_PROGRESS}
         onRefresh={() => void workspace.refresh()}
         refreshing={workspace.refreshing}
         onLogout={() => void logout()}
@@ -188,7 +220,7 @@ export default function App() {
         {status === 'ready' && (
           <>
             <div className="toolbar">
-              <SearchBar value={query} onChange={setQuery} />
+              <SearchBar value={searchText} onChange={setSearchText} />
               <button
                 type="button"
                 className="button button-primary"
@@ -201,20 +233,35 @@ export default function App() {
 
             <CategoryBar
               categories={categories}
-              tasks={tasks}
-              activeId={activeCategoryId}
-              onSelect={setSelectedCategoryId}
+              counts={counts}
+              total={stats?.total ?? 0}
+              activeId={filters.categoryId}
+              onSelect={(categoryId) => setFilters({ categoryId })}
               onManage={() => setCategoryManagerOpen(true)}
+              onReorder={(ids) => workspace.reorderCategories(ids)}
             />
 
             <div className="filter-bar">
-              <StatusFilter tasks={tasks} activeStatus={statusFilter} onSelect={setStatusFilter} />
-              <DateFilter value={dateRange} onChange={setDateRange} />
+              <StatusFilter
+                counts={stats?.byStatus ?? NO_STATUS_COUNTS}
+                total={stats?.total ?? 0}
+                activeStatus={filters.status}
+                onSelect={(next) => setFilters({ status: next })}
+              />
+              <DateFilter
+                value={{ from: filters.from, to: filters.to }}
+                onChange={(range) => setFilters({ from: range.from, to: range.to })}
+              />
               <ExpandControls
-                count={visibleTasks.length}
+                count={tasks.length}
                 openCount={openVisibleCount}
                 onExpandAll={() => setAllVisibleExpanded(true)}
                 onCollapseAll={() => setAllVisibleExpanded(false)}
+              />
+              <ExportMenu
+                scopeName={activeCategory?.name ?? null}
+                busy={exporting}
+                onExport={(format) => void handleExport(format)}
               />
             </div>
           </>
@@ -234,6 +281,20 @@ export default function App() {
           </div>
         )}
 
+        {exportError && (
+          <div className="error-banner" role="alert">
+            <span>{exportError}</span>
+            <button
+              type="button"
+              className="icon-button icon-button-small"
+              onClick={() => setExportError(null)}
+              aria-label="بستن پیام"
+            >
+              <XIcon size={14} />
+            </button>
+          </div>
+        )}
+
         {renderContent()}
       </main>
 
@@ -241,7 +302,7 @@ export default function App() {
         <TaskFormModal
           task={taskModal.task}
           categories={categories}
-          defaultCategoryId={activeCategoryId}
+          defaultCategoryId={filters.categoryId}
           onClose={closeTaskModal}
           onSubmit={handleTaskSubmit}
         />
@@ -250,7 +311,7 @@ export default function App() {
       {categoryManagerOpen && (
         <CategoryManagerModal
           categories={categories}
-          tasks={tasks}
+          counts={counts}
           onClose={() => setCategoryManagerOpen(false)}
           onCreate={workspace.createCategory}
           onUpdate={workspace.updateCategory}

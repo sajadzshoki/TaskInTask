@@ -66,9 +66,47 @@ export interface Task {
   prompts: Prompt[]
 }
 
+/** Full data set: used for the one-time import and for exports. */
 export interface AppState {
   categories: Category[]
   tasks: Task[]
+}
+
+/** Tasks per page in the task list. */
+export const TASK_PAGE_SIZE = 20
+
+/** Filters applied by the server to the task list. Empty values mean "no filter". */
+export interface TaskFilters {
+  /** Category id, or null for every category. */
+  categoryId: string | null
+  status: TaskStatus | null
+  /** Inclusive lower bound, as an ISO instant. */
+  from: string
+  /** Exclusive upper bound, as an ISO instant. */
+  before: string
+  /** Free-text search over title, description and subtask titles. */
+  query: string
+}
+
+export interface TaskPage {
+  items: Task[]
+  /** Number of tasks matching the filters, across all pages. */
+  total: number
+  page: number
+}
+
+/** Counts across all tasks, not affected by filters. */
+export interface WorkspaceStats {
+  total: number
+  /** Task count per category id. Uncategorised tasks are only in `total`. */
+  byCategory: Record<string, number>
+  byStatus: Record<TaskStatus, number>
+  progress: { completed: number; total: number; percent: number }
+}
+
+export interface WorkspaceState {
+  categories: Category[]
+  stats: WorkspaceStats
 }
 
 /** Fields editable through the task form. */
