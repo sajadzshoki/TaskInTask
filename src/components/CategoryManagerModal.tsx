@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { pickCategoryColor } from '../categoryColors'
-import type { Category, Task } from '../types'
+import type { Category } from '../types'
 import { toPersianDigits } from '../taskUtils'
 import { TrashIcon, XIcon } from './icons'
 
 interface CategoryManagerModalProps {
   categories: Category[]
-  tasks: Task[]
+  /** Task count per category id. */
+  counts: Record<string, number>
   onClose: () => void
   onCreate: (name: string) => Promise<boolean>
   onUpdate: (id: string, patch: Partial<Pick<Category, 'name' | 'color'>>) => Promise<boolean>
@@ -15,7 +16,7 @@ interface CategoryManagerModalProps {
 
 export function CategoryManagerModal({
   categories,
-  tasks,
+  counts,
   onClose,
   onCreate,
   onUpdate,
@@ -44,8 +45,7 @@ export function CategoryManagerModal({
     if (ok) setNewName('')
   }
 
-  const countFor = (categoryId: string) =>
-    tasks.filter((task) => task.categoryId === categoryId).length
+  const countFor = (categoryId: string) => counts[categoryId] ?? 0
 
   return (
     <div className="modal-overlay" onClick={onClose}>

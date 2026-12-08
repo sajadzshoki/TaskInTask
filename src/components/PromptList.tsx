@@ -54,10 +54,12 @@ export function PromptList({ prompts, onAdd, onUpdate, onSetExecuted, onDelete }
         <p className="prompt-empty">هنوز پرامپتی برای این تسک ننوشته‌ای.</p>
       )}
 
-      {prompts.map((prompt) => (
+      {prompts.map((prompt, index) => (
         <PromptCard
           key={prompt.id}
           prompt={prompt}
+          // The list is newest first, so the number counts down from the length.
+          number={prompts.length - index}
           onUpdate={(title, content) => onUpdate(prompt.id, title, content)}
           onSetExecuted={(executed) => onSetExecuted(prompt.id, executed)}
           onDelete={() => onDelete(prompt.id)}

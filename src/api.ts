@@ -1,4 +1,14 @@
-import type { AppState, Category, Task, TaskChange, TaskDraft } from './types'
+import type {
+  AppState,
+  Category,
+  Task,
+  TaskChange,
+  TaskDraft,
+  TaskListFilters,
+  TaskPage,
+  WorkspaceState,
+} from './types'
+import { dayRangeToInstants } from './dateUtils'
 
 /** Thrown for any failed request; `code` is the server's machine-readable error. */
 export class ApiError extends Error {
@@ -58,7 +68,26 @@ export const api = {
     logout: () => request<void>('POST', '/auth/logout'),
   },
 
-  loadState: () => request<AppState>('GET', '/state'),
+  loadState: () => request<WorkspaceState>('GET', '/state'),
+
+  /** One page of tasks. Empty filter values are left out of the query string. */
+  listTasks: (filters: TaskListFilters, page: number) => {
+    const params = new URLSearchParams({ page: String(page) })
+    if (filters.categoryId !== null) params.set('category', filters.categoryId)
+    if (filters.status !== null) params.set('status', filters.status)
+    if (filters.query !== '') params.set('q', filters.query)
+    const range = dayRangeToInstants(filters.from, filters.to)
+    if (range.from !== '') params.set('from', range.from)
+    if (range.before !== '') params.set('before', range.before)
+    return request<TaskPage>('GET', `/tasks?${params.toString()}`)
+  },
+
+  /** Everything in one category, or all data when `categoryId` is null. */
+  exportData: (categoryId: string | null) =>
+    request<AppState>('GET', `/export?category=${segment(categoryId ?? 'all')}`),
+
+  reorderCategories: (ids: string[]) =>
+    request<Category[]>('POST', '/categories/reorder', { ids }),
 
   createCategory: (input: { name: string; color: string }) =>
     request<Category>('POST', '/categories', input),

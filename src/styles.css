@@ -31,25 +31,25 @@
 }
 
 [data-theme='dark'] {
-  --bg: #0e1014;
-  --surface: #161922;
-  --surface-hover: #1f232e;
-  --favorite: #fbbf24;
-  --border: #282d39;
-  --text: #e8eaf0;
-  --text-muted: #98a1b0;
+  --bg: #111318;
+  --surface: #1a1e29;
+  --surface-hover: #252a37;
+  --favorite: #fccf5c;
+  --border: #303644;
+  --text: #ffffff;
+  --text-muted: #bdc3cc;
   --accent: #6366f1;
   --accent-hover: #818cf8;
-  --danger: #f87171;
-  --danger-soft: #2b1a1a;
-  --high: #f87171;
-  --medium: #fbbf24;
-  --low: #94a3b8;
-  --status-not-started: #94a3b8;
-  --status-prompt-provided: #60a5fa;
-  --status-prompt-not-provided: #fb923c;
-  --status-completed: #4ade80;
-  --status-tested: #c084fc;
+  --danger: #fbb6b6;
+  --danger-soft: #341f1f;
+  --high: #fbb6b6;
+  --medium: #fccf5c;
+  --low: #bcc5d2;
+  --status-not-started: #bcc5d2;
+  --status-prompt-provided: #a3cbfc;
+  --status-prompt-not-provided: #fcb479;
+  --status-completed: #7ce7a3;
+  --status-tested: #e6cffe;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
@@ -498,7 +498,6 @@ textarea:focus-visible {
 .task-details-inner {
   min-height: 0;
   padding-top: 12px;
-  padding-inline-start: 32px;
   border-top: 1px solid var(--border);
 }
 
@@ -870,6 +869,23 @@ textarea:focus-visible {
     background-color 0.12s ease,
     border-color 0.12s ease,
     color 0.12s ease;
+}
+
+.chip-sortable {
+  cursor: grab;
+}
+
+.chip-sortable:active {
+  cursor: grabbing;
+}
+
+.chip.is-dragging {
+  opacity: 0.45;
+}
+
+.chip.is-drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .chip:hover {
@@ -1337,15 +1353,7 @@ textarea:focus-visible {
   color: var(--status-completed);
 }
 
-.copy-status {
-  flex-shrink: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--status-completed);
-  white-space: nowrap;
-}
-
-.copy-status-failed {
+.copy-button.is-failed {
   color: var(--danger);
 }
 
@@ -1665,12 +1673,17 @@ textarea:focus-visible {
   gap: 10px 14px;
 }
 
-.task-footer-end {
+/* First child of the footer sits on the right side (RTL): date and progress. */
+.task-footer-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px 16px;
+}
+
+/* Status goes to the left (inline end in RTL), even when the footer wraps on a narrow card. */
+.task-footer > .status-control {
   margin-inline-start: auto;
 }
 
@@ -1688,9 +1701,317 @@ textarea:focus-visible {
 }
 
 .task-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
   font-size: 12.5px;
-  color: var(--text-muted);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+/* ===== Prompt numbering, view toggle, Markdown preview ===== */
+
+.prompt-number {
+  flex-shrink: 0;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.prompt-view-toggle {
+  display: inline-flex;
+  margin-bottom: 8px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.view-toggle-button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-toggle-button[aria-pressed='true'] {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.prompt-markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.prompt-markdown > :first-child {
+  margin-top: 0;
+}
+
+.prompt-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.prompt-markdown p,
+.prompt-markdown ul,
+.prompt-markdown ol,
+.prompt-markdown blockquote,
+.prompt-markdown pre,
+.prompt-markdown table {
+  margin: 0 0 10px;
+}
+
+.prompt-markdown h1,
+.prompt-markdown h2,
+.prompt-markdown h3,
+.prompt-markdown h4 {
+  margin: 14px 0 8px;
+  line-height: 1.5;
+  font-weight: 700;
+}
+
+.prompt-markdown h1 {
+  font-size: 18px;
+}
+
+.prompt-markdown h2 {
+  font-size: 16px;
+}
+
+.prompt-markdown h3,
+.prompt-markdown h4 {
+  font-size: 14.5px;
+}
+
+.prompt-markdown ul,
+.prompt-markdown ol {
+  padding-inline-start: 22px;
+}
+
+.prompt-markdown li + li {
+  margin-top: 3px;
+}
+
+.prompt-markdown blockquote {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.prompt-markdown code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.prompt-markdown pre {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+  overflow-x: auto;
+  direction: ltr;
+  text-align: left;
+}
+
+.prompt-markdown pre code {
+  padding: 0;
+  background: none;
+}
+
+.prompt-markdown a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.prompt-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.prompt-markdown th,
+.prompt-markdown td {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  text-align: start;
+}
+
+.prompt-markdown hr {
+  margin: 12px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+/* ===== Skeleton loaders ===== */
+
+.skeleton {
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-hover) 25%,
+    color-mix(in srgb, var(--border) 60%, var(--surface-hover)) 50%,
+    var(--surface-hover) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.skeleton-title {
+  width: 55%;
+  height: 16px;
+  margin-bottom: 14px;
+}
+
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.skeleton-chip {
+  width: 84px;
+  height: 20px;
+  border-radius: 999px;
+}
+
+.skeleton-chip-short {
+  width: 56px;
+}
+
+.skeleton-footer {
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+
+.skeleton-pill {
+  width: 130px;
+  height: 22px;
+  border-radius: 8px;
+}
+
+.skeleton-bar {
+  width: 150px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* ===== Pagination ===== */
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  margin: 18px 0 8px;
+}
+
+.pagination-status {
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.pagination-total {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.pagination .button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ===== Export ===== */
+
+.export-menu {
+  position: relative;
+}
+
+.export-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 20;
+  min-width: 240px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+}
+
+.export-menu-scope {
+  margin: 4px 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.export-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.export-menu-item:hover,
+.export-menu-item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.export-menu-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.export-menu-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}

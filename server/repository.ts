@@ -1,17 +1,24 @@
 import { randomUUID } from 'node:crypto'
-import type { InArgs, InStatement, ResultSet } from '@libsql/client/web'
+import type { InArgs, InStatement, InValue, ResultSet } from '@libsql/client/web'
 
 /** A statement with its arguments, always in object form. */
 type SqlStatement = { sql: string; args: InArgs }
-import type {
-  AppState,
-  Category,
-  Priority,
-  Prompt,
-  Subtask,
-  Task,
-  TaskDraft,
-  TaskStatus,
+import {
+  DONE_STATUSES,
+  TASK_PAGE_SIZE,
+  TASK_STATUSES,
+  type AppState,
+  type Category,
+  type Priority,
+  type Prompt,
+  type Subtask,
+  type Task,
+  type TaskDraft,
+  type TaskFilters,
+  type TaskPage,
+  type TaskStatus,
+  type WorkspaceState,
+  type WorkspaceStats,
 } from '../shared/model.js'
 import { ensureSchema, getDb } from './db.js'
 import { ApiError } from './errors.js'
@@ -199,34 +206,70 @@ function updateStatement(
 }
 
 /** Loads tasks with their subtasks and prompts: all tasks (newest first) or a single one. */
-async function fetchTasks(taskId?: string): Promise<Task[]> {
-  const single = taskId !== undefined
-  const where = single ? 'WHERE id = ?' : ''
-  const childWhere = single ? 'WHERE task_id = ?' : ''
-  const args: InArgs = single ? [taskId] : []
+/** A SQL condition with its arguments. */
+interface Clause {
+  sql: string
+  args: InValue[]
+}
+
+/** Escapes the LIKE wildcards so a search for "100%" matches literally. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`)
+}
+
+/** Builds the WHERE condition for the task filters. Dates compare as ISO instants. */
+function taskClauses(filters: TaskFilters): Clause {
+  const clauses: string[] = []
+  const args: InValue[] = []
+  if (filters.categoryId !== null) {
+    clauses.push('category_id = ?')
+    args.push(filters.categoryId)
+  }
+  if (filters.status !== null) {
+    clauses.push('status = ?')
+    args.push(filters.status)
+  }
+  if (filters.from !== '') {
+    clauses.push('scheduled_at >= ?')
+    args.push(filters.from)
+  }
+  if (filters.before !== '') {
+    clauses.push('scheduled_at < ?')
+    args.push(filters.before)
+  }
+  if (filters.query !== '') {
+    const pattern = `%${escapeLike(filters.query)}%`
+    clauses.push(
+      `(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM subtasks s WHERE s.task_id = tasks.id AND s.title LIKE ? ESCAPE '\\'))`,
+    )
+    args.push(pattern, pattern, pattern)
+  }
+  return { sql: clauses.length > 0 ? clauses.join(' AND ') : '1 = 1', args }
+}
+
+/**
+ * Turns task rows into tasks with their subtasks and prompts. `children`
+ * selects the child rows, so a page loads only its own subtasks and prompts.
+ */
+async function hydrateTasks(taskRows: TaskRow[], children: Clause): Promise<Task[]> {
+  if (taskRows.length === 0) return []
 
   const db = await database()
-  const [taskResult, subtaskResult, promptResult] = await db.batch(
+  const [subtaskResult, promptResult] = await db.batch(
     [
       {
-        sql: `SELECT * FROM tasks ${where} ORDER BY created_at DESC, rowid DESC`,
-        args,
-      },
-      {
-        sql: `SELECT * FROM subtasks ${childWhere} ORDER BY position ASC, rowid ASC`,
-        args,
+        sql: `SELECT * FROM subtasks WHERE ${children.sql} ORDER BY position ASC, rowid ASC`,
+        args: children.args,
       },
       {
         // Newest first: each new prompt gets the next position.
-        sql: `SELECT * FROM prompts ${childWhere} ORDER BY position DESC, rowid DESC`,
-        args,
+        sql: `SELECT * FROM prompts WHERE ${children.sql} ORDER BY position DESC, rowid DESC`,
+        args: children.args,
       },
     ],
     'read',
   )
-
-  const taskRows = taskResult.rows as unknown as TaskRow[]
-  if (taskRows.length === 0) return []
 
   const subtasksByTask = new Map<string, Subtask[]>()
   for (const row of subtaskResult.rows as unknown as SubtaskRow[]) {
@@ -247,8 +290,43 @@ async function fetchTasks(taskId?: string): Promise<Task[]> {
   )
 }
 
+/** Condition for child rows of the given task ids. */
+function idsClause(column: string, ids: string[]): Clause {
+  if (ids.length === 0) return { sql: '1 = 0', args: [] }
+  return { sql: `${column} IN (${ids.map(() => '?').join(', ')})`, args: ids }
+}
+
+/** One page of tasks, favourites first, then most recently updated. */
+export async function listTasks(filters: TaskFilters, page: number): Promise<TaskPage> {
+  const db = await database()
+  const clause = taskClauses(filters)
+  const [countResult, rowResult] = await db.batch(
+    [
+      { sql: `SELECT COUNT(*) AS total FROM tasks WHERE ${clause.sql}`, args: clause.args },
+      {
+        sql: `SELECT * FROM tasks WHERE ${clause.sql}
+              ORDER BY favorite DESC, updated_at DESC, rowid DESC
+              LIMIT ? OFFSET ?`,
+        args: [...clause.args, TASK_PAGE_SIZE, (page - 1) * TASK_PAGE_SIZE],
+      },
+    ],
+    'read',
+  )
+
+  const taskRows = rowResult.rows as unknown as TaskRow[]
+  const items = await hydrateTasks(taskRows, idsClause('task_id', taskRows.map((row) => row.id)))
+  return { items, total: Number(countResult.rows[0]?.total ?? 0), page }
+}
+
+async function fetchTask(taskId: string): Promise<Task | undefined> {
+  const db = await database()
+  const result = await db.execute({ sql: 'SELECT * FROM tasks WHERE id = ?', args: [taskId] })
+  const taskRows = result.rows as unknown as TaskRow[]
+  return (await hydrateTasks(taskRows, idsClause('task_id', taskRows.map((row) => row.id))))[0]
+}
+
 async function getTaskOrThrow(taskId: string): Promise<Task> {
-  const task = (await fetchTasks(taskId))[0]
+  const task = await fetchTask(taskId)
   if (!task) throw notFound()
   return task
 }
@@ -264,14 +342,85 @@ async function parentTaskId(table: 'subtasks' | 'prompts', id: string): Promise<
   return row.task_id
 }
 
-export async function getState(): Promise<AppState> {
-  const db = await database()
-  const [categoryResult] = await db.batch(
-    ['SELECT * FROM categories ORDER BY created_at ASC, rowid ASC'],
-    'read',
+async function listCategories(): Promise<Category[]> {
+  const result = await rows<CategoryRow>(
+    'SELECT * FROM categories ORDER BY position ASC, created_at ASC, rowid ASC',
   )
-  const categories = (categoryResult.rows as unknown as CategoryRow[]).map(toCategory)
-  return { categories, tasks: await fetchTasks() }
+  return result.map(toCategory)
+}
+
+/** Categories and counts across all tasks. The task list itself is loaded page by page. */
+export async function getWorkspaceState(): Promise<WorkspaceState> {
+  const db = await database()
+  const result = await db.execute(
+    `SELECT t.status AS status, t.category_id AS category_id,
+            (SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id) AS sub_total,
+            (SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id AND s.completed = 1) AS sub_done
+     FROM tasks t`,
+  )
+
+  const byStatus = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<
+    TaskStatus,
+    number
+  >
+  const byCategory: Record<string, number> = {}
+  let completed = 0
+  let total = 0
+  // Same rule as the task card: subtasks when there are any, otherwise the task's own status.
+  for (const row of result.rows as unknown as {
+    status: TaskStatus
+    category_id: string | null
+    sub_total: number
+    sub_done: number
+  }[]) {
+    byStatus[row.status] += 1
+    if (row.category_id !== null) {
+      byCategory[row.category_id] = (byCategory[row.category_id] ?? 0) + 1
+    }
+    const subtaskTotal = Number(row.sub_total)
+    if (subtaskTotal === 0) {
+      total += 1
+      if (DONE_STATUSES.includes(row.status)) completed += 1
+    } else {
+      total += subtaskTotal
+      completed += Number(row.sub_done)
+    }
+  }
+
+  const stats: WorkspaceStats = {
+    total: result.rows.length,
+    byCategory,
+    byStatus,
+    progress: {
+      completed,
+      total,
+      percent: total === 0 ? 0 : Math.round((completed / total) * 100),
+    },
+  }
+  return { categories: await listCategories(), stats }
+}
+
+/**
+ * Full records for export: all categories and tasks, or only one category
+ * and its tasks. Same shape as the import file, so it can be imported again.
+ */
+export async function exportData(categoryId: string | null): Promise<AppState> {
+  if (categoryId !== null && !(await categoryExists(categoryId))) throw notFound()
+  const allCategories = await listCategories()
+  const categories =
+    categoryId === null ? allCategories : allCategories.filter((item) => item.id === categoryId)
+
+  const clause = taskClauses({ categoryId, status: null, from: '', before: '', query: '' })
+  const db = await database()
+  const result = await db.execute({
+    sql: `SELECT * FROM tasks WHERE ${clause.sql} ORDER BY created_at ASC, rowid ASC`,
+    args: clause.args,
+  })
+  const tasks = await hydrateTasks(result.rows as unknown as TaskRow[], {
+    sql: `task_id IN (SELECT id FROM tasks WHERE ${clause.sql})`,
+    args: clause.args,
+  })
+  return { categories, tasks }
 }
 
 // ----- Categories -----
@@ -285,11 +434,26 @@ export async function createCategory(input: CategoryInput): Promise<Category> {
     createdAt: timestamp,
     updatedAt: timestamp,
   }
+  // New categories go to the end of the saved order.
   await change(
-    'INSERT INTO categories (id, name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    `INSERT INTO categories (id, name, color, position, created_at, updated_at)
+     VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories), ?, ?)`,
     [category.id, category.name, category.color, timestamp, timestamp],
   )
   return category
+}
+
+/** Saves the order of the categories. `ids` lists every category in the new order. */
+export async function reorderCategories(ids: string[]): Promise<Category[]> {
+  if (ids.length > 0) {
+    await transaction(
+      ids.map((id, index) => ({
+        sql: 'UPDATE categories SET position = ? WHERE id = ?',
+        args: [index + 1, id],
+      })),
+    )
+  }
+  return listCategories()
 }
 
 export async function updateCategory(id: string, patch: CategoryPatch): Promise<Category> {

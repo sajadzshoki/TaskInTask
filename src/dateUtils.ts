@@ -62,3 +62,17 @@ export function todayDayKey(): string {
   const now = new Date()
   return toDayKey(now.getFullYear(), now.getMonth() + 1, now.getDate())
 }
+
+/**
+ * Turns a "YYYY-MM-DD" range (both ends inclusive, either may be empty) into
+ * ISO instants for the server: `from` is the start of the first day, `before`
+ * the start of the day after the last one. Both are local midnights.
+ */
+export function dayRangeToInstants(from: string, to: string): { from: string; before: string } {
+  const start = parseDayKey(from)
+  const end = parseDayKey(to)
+  return {
+    from: start ? new Date(start.year, start.month - 1, start.day).toISOString() : '',
+    before: end ? new Date(end.year, end.month - 1, end.day + 1).toISOString() : '',
+  }
+}

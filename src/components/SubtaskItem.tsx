@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Subtask } from '../types'
 import { CheckIcon, EditIcon, TrashIcon } from './icons'
+import { CopyButton } from './CopyButton'
 
 interface SubtaskItemProps {
   subtask: Subtask
@@ -65,6 +66,7 @@ export function SubtaskItem({ subtask, onToggle, onEdit, onDelete }: SubtaskItem
           </label>
           <span className="subtask-title">{subtask.title}</span>
           <div className="item-actions">
+            <CopyButton text={subtask.title} label={`کپی زیرتسک «${subtask.title}»`} />
             <button
               type="button"
               className="icon-button icon-button-small"
