@@ -218,84 +218,88 @@ export default function App() {
 
       <main className="app-main">
         {status === 'ready' && (
-          <>
-            <div className="toolbar">
-              <SearchBar value={searchText} onChange={setSearchText} />
+          <CategoryBar
+            categories={categories}
+            counts={counts}
+            total={stats?.total ?? 0}
+            activeId={filters.categoryId}
+            onSelect={(categoryId) => setFilters({ categoryId })}
+            onManage={() => setCategoryManagerOpen(true)}
+            onReorder={(ids) => workspace.reorderCategories(ids)}
+          />
+        )}
+
+        <div className="app-content">
+          {status === 'ready' && (
+            <>
+              <div className="toolbar">
+                <SearchBar value={searchText} onChange={setSearchText} />
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => setTaskModal({ task: null })}
+                >
+                  <PlusIcon size={16} />
+                  <span>افزودن تسک</span>
+                </button>
+              </div>
+
+              <div className="filter-bar">
+                <StatusFilter
+                  counts={stats?.byStatus ?? NO_STATUS_COUNTS}
+                  total={stats?.total ?? 0}
+                  activeStatus={filters.status}
+                  onSelect={(next) => setFilters({ status: next })}
+                />
+                <DateFilter
+                  value={{ from: filters.from, to: filters.to }}
+                  onChange={(range) => setFilters({ from: range.from, to: range.to })}
+                />
+                <ExpandControls
+                  count={tasks.length}
+                  openCount={openVisibleCount}
+                  onExpandAll={() => setAllVisibleExpanded(true)}
+                  onCollapseAll={() => setAllVisibleExpanded(false)}
+                />
+                <ExportMenu
+                  scopeName={activeCategory?.name ?? null}
+                  busy={exporting}
+                  onExport={(format) => void handleExport(format)}
+                />
+              </div>
+            </>
+          )}
+
+          {actionError && (
+            <div className="error-banner" role="alert">
+              <span>{actionError}</span>
               <button
                 type="button"
-                className="button button-primary"
-                onClick={() => setTaskModal({ task: null })}
+                className="icon-button icon-button-small"
+                onClick={dismissActionError}
+                aria-label="بستن پیام"
               >
-                <PlusIcon size={16} />
-                <span>افزودن تسک</span>
+                <XIcon size={14} />
               </button>
             </div>
+          )}
 
-            <CategoryBar
-              categories={categories}
-              counts={counts}
-              total={stats?.total ?? 0}
-              activeId={filters.categoryId}
-              onSelect={(categoryId) => setFilters({ categoryId })}
-              onManage={() => setCategoryManagerOpen(true)}
-              onReorder={(ids) => workspace.reorderCategories(ids)}
-            />
-
-            <div className="filter-bar">
-              <StatusFilter
-                counts={stats?.byStatus ?? NO_STATUS_COUNTS}
-                total={stats?.total ?? 0}
-                activeStatus={filters.status}
-                onSelect={(next) => setFilters({ status: next })}
-              />
-              <DateFilter
-                value={{ from: filters.from, to: filters.to }}
-                onChange={(range) => setFilters({ from: range.from, to: range.to })}
-              />
-              <ExpandControls
-                count={tasks.length}
-                openCount={openVisibleCount}
-                onExpandAll={() => setAllVisibleExpanded(true)}
-                onCollapseAll={() => setAllVisibleExpanded(false)}
-              />
-              <ExportMenu
-                scopeName={activeCategory?.name ?? null}
-                busy={exporting}
-                onExport={(format) => void handleExport(format)}
-              />
+          {exportError && (
+            <div className="error-banner" role="alert">
+              <span>{exportError}</span>
+              <button
+                type="button"
+                className="icon-button icon-button-small"
+                onClick={() => setExportError(null)}
+                aria-label="بستن پیام"
+              >
+                <XIcon size={14} />
+              </button>
             </div>
-          </>
-        )}
+          )}
 
-        {actionError && (
-          <div className="error-banner" role="alert">
-            <span>{actionError}</span>
-            <button
-              type="button"
-              className="icon-button icon-button-small"
-              onClick={dismissActionError}
-              aria-label="بستن پیام"
-            >
-              <XIcon size={14} />
-            </button>
-          </div>
-        )}
-
-        {exportError && (
-          <div className="error-banner" role="alert">
-            <span>{exportError}</span>
-            <button
-              type="button"
-              className="icon-button icon-button-small"
-              onClick={() => setExportError(null)}
-              aria-label="بستن پیام"
-            >
-              <XIcon size={14} />
-            </button>
-          </div>
-        )}
-
-        {renderContent()}
+          {renderContent()}
+        </div>
       </main>
 
       {taskModal && (

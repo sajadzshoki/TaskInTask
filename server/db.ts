@@ -1,9 +1,10 @@
 import { createClient, type Client } from '@libsql/client/web'
 
 /**
- * Turso (libSQL) connection. The client talks to the database over HTTPS, so
- * it works in Vercel Functions, where local files would not persist.
- * Credentials come from environment variables:
+ * Turso (libSQL) connection. Remote URLs talk over HTTPS, so they work in
+ * Vercel Functions. When DEV=true (local only), a SQLite file is used instead
+ * so production Turso credentials stay untouched.
+ *   DEV                 true/1 → file:local.db (never set on Vercel)
  *   TURSO_DATABASE_URL  e.g. libsql://<database>-<org>.turso.io
  *   TURSO_AUTH_TOKEN    database token from the Turso dashboard or CLI
  */
@@ -52,16 +53,33 @@ const SCHEMA: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category_id)',
 ]
 
+const LOCAL_DB_URL = 'file:local.db'
+
 let client: Client | undefined
 let schemaReady: Promise<void> | undefined
 
+function isDevMode(): boolean {
+  const value = (process.env.DEV ?? '').trim().toLowerCase()
+  return value === '1' || value === 'true' || value === 'yes'
+}
+
+/** Builds the client. Node file client is loaded only in DEV so Vercel stays on the web client. */
+async function createDbClient(): Promise<Client> {
+  if (isDevMode()) {
+    const { createClient: createNodeClient } = await import('@libsql/client')
+    return createNodeClient({ url: LOCAL_DB_URL }) as Client
+  }
+  const url = process.env.TURSO_DATABASE_URL
+  if (!url) throw new Error('TURSO_DATABASE_URL is not set')
+  if (url.startsWith('file:')) {
+    throw new Error('file: database URLs require DEV=true; unset DEV uses Turso only')
+  }
+  return createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN })
+}
+
 /** Returns the shared client. Reused across requests while the function instance is warm. */
 export function getDb(): Client {
-  if (!client) {
-    const url = process.env.TURSO_DATABASE_URL
-    if (!url) throw new Error('TURSO_DATABASE_URL is not set')
-    client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN })
-  }
+  if (!client) throw new Error('Database not initialized; call ensureSchema() first')
   return client
 }
 
@@ -105,12 +123,14 @@ async function migrate(db: Client): Promise<void> {
  */
 export function ensureSchema(): Promise<void> {
   if (!schemaReady) {
-    const db = getDb()
-    schemaReady = db
-      .batch(SCHEMA, 'write')
-      .then(() => migrate(db))
-      .then(() => undefined)
+    schemaReady = createDbClient()
+      .then(async (db) => {
+        client = db
+        await db.batch(SCHEMA, 'write')
+        await migrate(db)
+      })
       .catch((error: unknown) => {
+        client = undefined
         schemaReady = undefined
         throw error
       })

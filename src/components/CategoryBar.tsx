@@ -25,7 +25,7 @@ function moveItem<T>(items: T[], from: number, to: number): T[] {
   return next
 }
 
-/** Category chips. "All" and the manage button stay fixed; the category chips can be dragged into a new order. */
+/** Right-side category sidebar. "All" and manage stay fixed; category rows can be dragged into a new order. */
 export function CategoryBar({
   categories,
   counts,
@@ -75,53 +75,59 @@ export function CategoryBar({
   }
 
   return (
-    <div className="category-bar" role="group" aria-label="دسته‌ها">
-      <button
-        type="button"
-        className="chip"
-        aria-pressed={activeId === null}
-        onClick={() => onSelect(null)}
-      >
-        <span>همه</span>
-        <span className="chip-count">{toPersianDigits(total)}</span>
-      </button>
+    <aside className="category-sidebar" aria-label="دسته‌ها">
+      <div className="category-sidebar-head">
+        <h2 className="category-sidebar-title">دسته‌ها</h2>
+      </div>
 
-      {categories.map((category) => {
-        const classes = [
-          'chip',
-          'chip-sortable',
-          draggedId === category.id && 'is-dragging',
-          dropTargetId === category.id && 'is-drop-target',
-        ]
-          .filter(Boolean)
-          .join(' ')
-        return (
-          <button
-            key={category.id}
-            type="button"
-            className={classes}
-            style={{ '--chip-color': category.color } as CSSProperties}
-            aria-pressed={activeId === category.id}
-            onClick={() => onSelect(category.id)}
-            draggable
-            onDragStart={(event) => handleDragStart(event, category.id)}
-            onDragOver={(event) => handleDragOver(event, category.id)}
-            onDragLeave={() => setDropTargetId((current) => (current === category.id ? null : current))}
-            onDrop={(event) => handleDrop(event, category.id)}
-            onDragEnd={reset}
-            title="برای تغییر ترتیب، بکش و رها کن"
-          >
-            <span className="chip-dot" aria-hidden="true" />
-            <span>{category.name}</span>
-            <span className="chip-count">{toPersianDigits(counts[category.id] ?? 0)}</span>
-          </button>
-        )
-      })}
+      <div className="category-bar" role="group" aria-label="فهرست دسته‌ها">
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={activeId === null}
+          onClick={() => onSelect(null)}
+        >
+          <span>همه</span>
+          <span className="chip-count">{toPersianDigits(total)}</span>
+        </button>
+
+        {categories.map((category) => {
+          const classes = [
+            'chip',
+            'chip-sortable',
+            draggedId === category.id && 'is-dragging',
+            dropTargetId === category.id && 'is-drop-target',
+          ]
+            .filter(Boolean)
+            .join(' ')
+          return (
+            <button
+              key={category.id}
+              type="button"
+              className={classes}
+              style={{ '--chip-color': category.color } as CSSProperties}
+              aria-pressed={activeId === category.id}
+              onClick={() => onSelect(category.id)}
+              draggable
+              onDragStart={(event) => handleDragStart(event, category.id)}
+              onDragOver={(event) => handleDragOver(event, category.id)}
+              onDragLeave={() => setDropTargetId((current) => (current === category.id ? null : current))}
+              onDrop={(event) => handleDrop(event, category.id)}
+              onDragEnd={reset}
+              title="برای تغییر ترتیب، بکش و رها کن"
+            >
+              <span className="chip-dot" aria-hidden="true" />
+              <span className="chip-label">{category.name}</span>
+              <span className="chip-count">{toPersianDigits(counts[category.id] ?? 0)}</span>
+            </button>
+          )
+        })}
+      </div>
 
       <button type="button" className="chip chip-manage" onClick={onManage}>
         <FolderIcon size={14} />
         <span>مدیریت دسته‌ها</span>
       </button>
-    </div>
+    </aside>
   )
 }

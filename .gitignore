@@ -3,5 +3,7 @@ dist
 .env
 .env.*.local
 *.local
+local.db
+local.db-*
 .vercel
 .DS_Store

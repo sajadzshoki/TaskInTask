@@ -6,9 +6,19 @@ interface ProgressBarProps {
   total: number
 }
 
+function progressTone(percent: number, total: number): string {
+  if (total === 0) return 'is-empty'
+  if (percent >= 100) return 'is-done'
+  if (percent >= 50) return 'is-mid'
+  if (percent > 0) return 'is-low'
+  return 'is-empty'
+}
+
 export function ProgressBar({ percent, completed, total }: ProgressBarProps) {
+  const tone = progressTone(percent, total)
+
   return (
-    <div className="progress">
+    <div className={`progress ${tone}`}>
       <div
         className="progress-track"
         role="progressbar"
@@ -20,7 +30,13 @@ export function ProgressBar({ percent, completed, total }: ProgressBarProps) {
         <div className="progress-fill" style={{ width: `${percent}%` }} />
       </div>
       <span className="progress-text">
-        {toPersianDigits(completed)}/{toPersianDigits(total)} · {toPersianDigits(percent)}٪
+        <span className="progress-count">
+          {toPersianDigits(completed)}/{toPersianDigits(total)}
+        </span>
+        <span className="progress-sep" aria-hidden="true">
+          ·
+        </span>
+        <span className="progress-percent">{toPersianDigits(percent)}٪</span>
       </span>
     </div>
   )

@@ -91,18 +91,6 @@ export function TaskItem({
               )}
             </div>
           </div>
-
-          {/* Right: when and how far. Left: status. The footer is laid out right to left. */}
-          <div className="task-footer">
-            <div className="task-footer-meta">
-              <time className="task-date" dateTime={task.scheduledAt}>
-                <CalendarIcon size={13} />
-                <span>{formatScheduledAt(task.scheduledAt)}</span>
-              </time>
-              <ProgressBar percent={progress.percent} completed={progress.completed} total={progress.total} />
-            </div>
-            <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
-          </div>
         </div>
 
         <div className="item-actions">
@@ -143,6 +131,18 @@ export function TaskItem({
           >
             <ChevronDownIcon size={16} />
           </button>
+        </div>
+      </div>
+
+      {/* Full card width: status on the right, date + progress on the far left. */}
+      <div className="task-footer">
+        <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
+        <div className="task-footer-meta">
+          <ProgressBar percent={progress.percent} completed={progress.completed} total={progress.total} />
+          <time className="task-date" dateTime={task.scheduledAt}>
+            <CalendarIcon size={13} />
+            <span>{formatScheduledAt(task.scheduledAt)}</span>
+          </time>
         </div>
       </div>
 

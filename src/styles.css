@@ -94,7 +94,14 @@ textarea:focus-visible {
 }
 
 .app-main {
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ===== Header ===== */
@@ -444,33 +451,72 @@ textarea:focus-visible {
 /* ===== Progress ===== */
 
 .progress {
-  display: flex;
+  --progress-color: var(--accent);
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--progress-color) 28%, transparent);
+  background: color-mix(in srgb, var(--progress-color) 10%, transparent);
+}
+
+.progress.is-empty {
+  --progress-color: var(--text-muted);
+}
+
+.progress.is-low {
+  --progress-color: var(--medium);
+}
+
+.progress.is-mid {
+  --progress-color: var(--accent);
+}
+
+.progress.is-done {
+  --progress-color: var(--status-completed);
 }
 
 .progress-track {
-  flex: 1;
-  max-width: 160px;
-  height: 5px;
+  width: 52px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--border);
+  background: color-mix(in srgb, var(--progress-color) 18%, var(--border));
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--accent);
-  transition: width 0.2s ease;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--progress-color) 75%, transparent),
+    var(--progress-color)
+  );
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--progress-color) 20%, transparent);
+  transition: width 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .progress-text {
-  font-size: 12px;
-  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--progress-color);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-align: start;
+}
+
+.progress-sep {
+  opacity: 0.45;
+  font-weight: 500;
+}
+
+.progress-percent {
+  letter-spacing: -0.01em;
 }
 
 /* ===== Task details / subtasks ===== */
@@ -793,6 +839,43 @@ textarea:focus-visible {
   }
 }
 
+@media (max-width: 900px) {
+  .app-main {
+    flex-direction: column;
+  }
+
+  .category-sidebar {
+    position: static;
+    flex: none;
+    width: 100%;
+    max-height: none;
+  }
+
+  .category-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .chip {
+    width: auto;
+    border-radius: 999px;
+    padding: 5px 12px;
+  }
+
+  .chip-label {
+    flex: none;
+  }
+
+  .chip-count {
+    margin-inline-start: 0;
+  }
+
+  .chip-manage {
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 560px) {
   .category-row {
     flex-wrap: wrap;
@@ -844,31 +927,73 @@ textarea:focus-visible {
 
 /* ===== Categories ===== */
 
+.category-sidebar {
+  position: sticky;
+  top: 16px;
+  flex: 0 0 220px;
+  width: 220px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.category-sidebar-head {
+  padding: 0 4px 2px;
+}
+
+.category-sidebar-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+
 .category-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+  padding: 2px;
+  margin: -2px;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.5;
+  text-align: start;
   cursor: pointer;
   transition:
     background-color 0.12s ease,
     border-color 0.12s ease,
     color 0.12s ease;
+}
+
+.chip-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chip-sortable {
@@ -915,6 +1040,7 @@ textarea:focus-visible {
 }
 
 .chip-count {
+  margin-inline-start: auto;
   font-size: 12px;
   font-weight: 500;
   opacity: 0.75;
@@ -922,9 +1048,11 @@ textarea:focus-visible {
 }
 
 .chip-manage {
+  flex-shrink: 0;
   border-style: dashed;
   background: transparent;
   color: var(--text-muted);
+  justify-content: center;
 }
 
 .chip-manage:hover {
@@ -1671,19 +1799,16 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
+  width: 100%;
+  margin-top: 10px;
 }
 
-/* First child of the footer sits on the right side (RTL): date and progress. */
+/* Date + progress flush to the far left of the card (RTL end). */
 .task-footer-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 10px 16px;
-}
-
-/* Status goes to the left (inline end in RTL), even when the footer wraps on a narrow card. */
-.task-footer > .status-control {
   margin-inline-start: auto;
 }
 
