@@ -25,11 +25,6 @@ export const EMPTY_FILTERS: TaskListFilters = {
   query: '',
 }
 
-interface ListQuery {
-  filters: TaskListFilters
-  page: number
-}
-
 export interface SubtaskChange {
   title?: string
   completed?: boolean
@@ -37,8 +32,9 @@ export interface SubtaskChange {
 
 /**
  * Central application state. Categories and counts come from one request; the
- * task list is one page at a time, filtered on the server. Every change is sent
- * to the API and the local copy is updated from the server's response.
+ * task list matching the current filters is loaded in full so completion view
+ * and paging can happen locally. Every change is sent to the API and the local
+ * copy is updated from the server's response.
  */
 export function useWorkspace() {
   const [status, setStatus] = useState<LoadStatus>('loading')
@@ -47,15 +43,15 @@ export function useWorkspace() {
 
   const [filters, setFiltersState] = useState<TaskListFilters>(EMPTY_FILTERS)
   const [page, setPageState] = useState(1)
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [total, setTotal] = useState(0)
+  /** Full list for the current server filters. Completion view and paging happen in the UI. */
+  const [allTasks, setAllTasks] = useState<Task[]>([])
   const [listStatus, setListStatus] = useState<LoadStatus>('loading')
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
-  /** Latest query, read by mutations. Only the newest list request may update the list. */
-  const queryRef = useRef<ListQuery>({ filters: EMPTY_FILTERS, page: 1 })
+  /** Latest filters, read by mutations. Only the newest list request may update the list. */
+  const filtersRef = useRef<TaskListFilters>(EMPTY_FILTERS)
   const listRequestRef = useRef(0)
 
   const fetchMeta = useCallback(async (): Promise<boolean> => {
@@ -69,21 +65,26 @@ export function useWorkspace() {
     }
   }, [])
 
-  /** Loads one page. `showLoading` replaces the list with a skeleton; background reloads keep it visible. */
-  const fetchList = useCallback(async (query: ListQuery, showLoading: boolean): Promise<boolean> => {
+  /**
+   * Loads every task that matches the filters (all pages). The completion switch
+   * and pagination then work on this local list without another network trip.
+   */
+  const fetchList = useCallback(async (nextFilters: TaskListFilters, showLoading: boolean): Promise<boolean> => {
     const requestId = ++listRequestRef.current
     if (showLoading) setListStatus('loading')
     try {
-      const result = await api.listTasks(query.filters, query.page)
+      const first = await api.listTasks(nextFilters, 1)
       if (requestId !== listRequestRef.current) return true
-      // The page is past the end (for example, after a delete): show the last page instead.
-      const lastPage = Math.max(1, Math.ceil(result.total / TASK_PAGE_SIZE))
-      if (query.page > lastPage) {
-        setPageState(lastPage)
-        return true
+
+      const items = [...first.items]
+      const pageCount = Math.max(1, Math.ceil(first.total / TASK_PAGE_SIZE))
+      for (let pageNumber = 2; pageNumber <= pageCount; pageNumber += 1) {
+        const next = await api.listTasks(nextFilters, pageNumber)
+        if (requestId !== listRequestRef.current) return true
+        items.push(...next.items)
       }
-      setTasks(result.items)
-      setTotal(result.total)
+
+      setAllTasks(items)
       setListStatus('ready')
       return true
     } catch {
@@ -94,7 +95,7 @@ export function useWorkspace() {
   }, [])
 
   const reloadList = useCallback(async () => {
-    if (!(await fetchList(queryRef.current, false))) setActionError(REFRESH_ERROR_MESSAGE)
+    if (!(await fetchList(filtersRef.current, false))) setActionError(REFRESH_ERROR_MESSAGE)
   }, [fetchList])
 
   const refreshMeta = useCallback(async () => {
@@ -106,20 +107,20 @@ export function useWorkspace() {
     void fetchMeta().then((ok) => setStatus(ok ? 'ready' : 'error'))
   }, [fetchMeta])
 
-  // Reload the list whenever the filters or the page change.
-  const queryKey = JSON.stringify({ filters, page })
+  // Reload the full list whenever the server-side filters change (not on page change).
+  const filtersKey = JSON.stringify(filters)
   useEffect(() => {
-    const query = JSON.parse(queryKey) as ListQuery
-    queryRef.current = query
-    void fetchList(query, true)
-  }, [queryKey, fetchList])
+    const nextFilters = JSON.parse(filtersKey) as TaskListFilters
+    filtersRef.current = nextFilters
+    void fetchList(nextFilters, true)
+  }, [filtersKey, fetchList])
 
-  /** Full reload: categories, counts and the current page. Used by the header refresh and the error retry. */
+  /** Full reload: categories, counts and the task list. Used by the header refresh and the error retry. */
   const reload = useCallback(async () => {
     setStatus('loading')
     const ok = await fetchMeta()
     setStatus(ok ? 'ready' : 'error')
-    await fetchList(queryRef.current, true)
+    await fetchList(filtersRef.current, true)
   }, [fetchMeta, fetchList])
 
   /**
@@ -129,7 +130,7 @@ export function useWorkspace() {
   const refresh = useCallback(async () => {
     setRefreshing(true)
     const metaOk = await fetchMeta()
-    const listOk = await fetchList(queryRef.current, false)
+    const listOk = await fetchList(filtersRef.current, false)
     setRefreshing(false)
     setActionError(metaOk && listOk ? null : REFRESH_ERROR_MESSAGE)
   }, [fetchMeta, fetchList])
@@ -156,7 +157,7 @@ export function useWorkspace() {
   const dismissActionError = useCallback(() => setActionError(null), [])
 
   const replaceTask = useCallback((task: Task) => {
-    setTasks((prev) => prev.map((item) => (item.id === task.id ? task : item)))
+    setAllTasks((prev) => prev.map((item) => (item.id === task.id ? task : item)))
   }, [])
 
   // ----- Tasks -----
@@ -167,9 +168,8 @@ export function useWorkspace() {
         await api.createTask(draft)
         await refreshMeta()
         // A new task is the most recent, so it belongs on the first page.
-        // Moving to page 1 reloads the list through the query effect.
-        if (queryRef.current.page !== 1) setPageState(1)
-        else await reloadList()
+        setPageState(1)
+        await reloadList()
       }),
     [run, refreshMeta, reloadList],
   )
@@ -189,8 +189,7 @@ export function useWorkspace() {
     (id: string) =>
       run(async () => {
         await api.deleteTask(id)
-        setTasks((prev) => prev.filter((task) => task.id !== id))
-        setTotal((count) => Math.max(0, count - 1))
+        setAllTasks((prev) => prev.filter((task) => task.id !== id))
         await Promise.all([refreshMeta(), reloadList()])
       }),
     [run, refreshMeta, reloadList],
@@ -286,11 +285,11 @@ export function useWorkspace() {
         await api.deleteCategory(id)
         setCategories((prev) => prev.filter((category) => category.id !== id))
         // The server detaches the category's tasks; mirror that locally.
-        setTasks((prev) =>
+        setAllTasks((prev) =>
           prev.map((task) => (task.categoryId === id ? { ...task, categoryId: null } : task)),
         )
         // If the deleted category was being viewed, go back to "All".
-        if (queryRef.current.filters.categoryId === id) setFilters({ categoryId: null })
+        if (filtersRef.current.categoryId === id) setFilters({ categoryId: null })
         await Promise.all([refreshMeta(), reloadList()])
       }),
     [run, setFilters, refreshMeta, reloadList],
@@ -323,8 +322,8 @@ export function useWorkspace() {
     refreshing,
     categories,
     stats,
-    tasks,
-    total,
+    /** Every task matching the current server filters (before completion view / paging). */
+    allTasks,
     filters,
     setFilters,
     page,

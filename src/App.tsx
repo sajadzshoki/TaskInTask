@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import type { Task, TaskDraft, TaskStatus } from './types'
 import { TASK_PAGE_SIZE } from './types'
+import { isTaskDone } from './taskUtils'
 import { useWorkspace, LOAD_ERROR_MESSAGE } from './hooks/useWorkspace'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
@@ -11,6 +12,7 @@ import { SearchBar } from './components/SearchBar'
 import { CategoryBar } from './components/CategoryBar'
 import { StatusFilter } from './components/StatusFilter'
 import { DateFilter } from './components/DateFilter'
+import { CompletionViewSwitch, type CompletionView } from './components/CompletionViewSwitch'
 import { ExpandControls } from './components/ExpandControls'
 import { ExportMenu, type ExportFormat } from './components/ExportMenu'
 import { CategoryManagerModal } from './components/CategoryManagerModal'
@@ -42,8 +44,7 @@ export default function App() {
     listStatus,
     categories,
     stats,
-    tasks,
-    total,
+    allTasks,
     filters,
     setFilters,
     page,
@@ -53,6 +54,8 @@ export default function App() {
   } = workspace
 
   const [searchText, setSearchText] = useState('')
+  /** Default: hide completed/tested. Toggling only filters local data — no refetch. */
+  const [completionView, setCompletionView] = useState<CompletionView>('incomplete')
   /** Open task cards. Kept here so "expand all" can open or close every visible card. */
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
   /** `null` = modal closed; `{ task: null }` = creating; otherwise editing. */
@@ -72,14 +75,33 @@ export default function App() {
 
   const activeCategory = categories.find((category) => category.id === filters.categoryId) ?? null
   const counts = stats?.byCategory ?? {}
-  const pageCount = Math.max(1, Math.ceil(total / TASK_PAGE_SIZE))
 
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   )
 
-  const openVisibleCount = tasks.filter((task) => expandedIds.has(task.id)).length
+  /** Full fetched list, then completion view — paging is applied after this. */
+  const filteredTasks = useMemo(
+    () => (completionView === 'all' ? allTasks : allTasks.filter((task) => !isTaskDone(task))),
+    [allTasks, completionView],
+  )
+
+  const total = filteredTasks.length
+  const pageCount = Math.max(1, Math.ceil(total / TASK_PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+
+  const visibleTasks = useMemo(() => {
+    const start = (safePage - 1) * TASK_PAGE_SIZE
+    return filteredTasks.slice(start, start + TASK_PAGE_SIZE)
+  }, [filteredTasks, safePage])
+
+  // If completion view shrinks the list, keep the page in range without refetching.
+  useEffect(() => {
+    if (page !== safePage) setPage(safePage)
+  }, [page, safePage, setPage])
+
+  const openVisibleCount = visibleTasks.filter((task) => expandedIds.has(task.id)).length
 
   const setTaskExpanded = (taskId: string, expanded: boolean) =>
     setExpandedIds((prev) => {
@@ -93,12 +115,17 @@ export default function App() {
   const setAllVisibleExpanded = (expanded: boolean) =>
     setExpandedIds((prev) => {
       const next = new Set(prev)
-      for (const task of tasks) {
+      for (const task of visibleTasks) {
         if (expanded) next.add(task.id)
         else next.delete(task.id)
       }
       return next
     })
+
+  const handleCompletionViewChange = (next: CompletionView) => {
+    setCompletionView(next)
+    setPage(1)
+  }
 
   const closeTaskModal = () => setTaskModal(null)
 
@@ -151,7 +178,7 @@ export default function App() {
     if (!stats || stats.total === 0) {
       return <EmptyState title="هنوز تسکی ثبت نکردی" message="برای شروع، اولین تسک را ایجاد کن." />
     }
-    if (tasks.length === 0) {
+    if (allTasks.length === 0) {
       if (filters.query !== '') {
         return (
           <EmptyState
@@ -175,10 +202,18 @@ export default function App() {
         />
       )
     }
+    if (filteredTasks.length === 0) {
+      return (
+        <EmptyState
+          title="تسک تکمیل‌نشده‌ای نیست"
+          message="همهٔ تسک‌ها تکمیل یا تست شده‌اند. برای دیدن آن‌ها «همه» را انتخاب کن."
+        />
+      )
+    }
     return (
       <>
         <ul className="task-list">
-          {tasks.map((task) => (
+          {visibleTasks.map((task) => (
             <TaskItem
               key={task.id}
               task={task}
@@ -200,7 +235,7 @@ export default function App() {
             />
           ))}
         </ul>
-        <Pagination page={page} pageCount={pageCount} total={total} onChange={setPage} />
+        <Pagination page={safePage} pageCount={pageCount} total={total} onChange={setPage} />
       </>
     )
   }
@@ -255,8 +290,9 @@ export default function App() {
                   value={{ from: filters.from, to: filters.to }}
                   onChange={(range) => setFilters({ from: range.from, to: range.to })}
                 />
+                <CompletionViewSwitch value={completionView} onChange={handleCompletionViewChange} />
                 <ExpandControls
-                  count={tasks.length}
+                  count={visibleTasks.length}
                   openCount={openVisibleCount}
                   onExpandAll={() => setAllVisibleExpanded(true)}
                   onCollapseAll={() => setAllVisibleExpanded(false)}
