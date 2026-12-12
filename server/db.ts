@@ -51,6 +51,39 @@ const SCHEMA: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, position)',
   'CREATE INDEX IF NOT EXISTS idx_prompts_task ON prompts(task_id, position)',
   'CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category_id)',
+  `CREATE TABLE IF NOT EXISTS marketing_apps (
+     id         TEXT PRIMARY KEY,
+     name       TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS marketing_contacts (
+     id            TEXT PRIMARY KEY,
+     purpose       TEXT NOT NULL CHECK (purpose IN ('app_promo', 'lead_hunt')),
+     phone         TEXT NOT NULL DEFAULT '',
+     name          TEXT NOT NULL DEFAULT '',
+     business_name TEXT NOT NULL DEFAULT '',
+     instagram     TEXT NOT NULL DEFAULT '',
+     notes         TEXT NOT NULL DEFAULT '',
+     reception     TEXT NOT NULL DEFAULT '' CHECK (reception IN ('', 'low', 'medium', 'high')),
+     created_at    TEXT NOT NULL,
+     updated_at    TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS marketing_contact_apps (
+     contact_id TEXT NOT NULL REFERENCES marketing_contacts(id) ON DELETE CASCADE,
+     app_id     TEXT NOT NULL REFERENCES marketing_apps(id) ON DELETE CASCADE,
+     PRIMARY KEY (contact_id, app_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS marketing_contact_channels (
+     contact_id TEXT NOT NULL REFERENCES marketing_contacts(id) ON DELETE CASCADE,
+     channel    TEXT NOT NULL CHECK (channel IN
+                  ('instagram', 'telegram', 'whatsapp', 'bale', 'eita', 'sms')),
+     PRIMARY KEY (contact_id, channel)
+   )`,
+  'CREATE INDEX IF NOT EXISTS idx_marketing_contacts_purpose ON marketing_contacts(purpose)',
+  'CREATE INDEX IF NOT EXISTS idx_marketing_contacts_reception ON marketing_contacts(reception)',
+  'CREATE INDEX IF NOT EXISTS idx_marketing_contact_apps_app ON marketing_contact_apps(app_id)',
+  'CREATE INDEX IF NOT EXISTS idx_marketing_contact_channels_channel ON marketing_contact_channels(channel)',
 ]
 
 const LOCAL_DB_URL = 'file:local.db'

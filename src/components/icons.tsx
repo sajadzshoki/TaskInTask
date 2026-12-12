@@ -212,3 +212,11 @@ export function DownloadIcon({ size = 18 }: IconProps) {
     </svg>
   )
 }
+
+export function FilterIcon({ size = 18 }: IconProps) {
+  return (
+    <svg {...svgProps(size)}>
+      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+    </svg>
+  )
+}

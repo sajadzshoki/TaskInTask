@@ -3,18 +3,25 @@ import { SearchIcon, XIcon } from './icons'
 interface SearchBarProps {
   value: string
   onChange: (value: string) => void
+  placeholder?: string
+  label?: string
 }
 
-export function SearchBar({ value, onChange }: SearchBarProps) {
+export function SearchBar({
+  value,
+  onChange,
+  placeholder = 'جستجوی تسک‌ها...',
+  label = 'جستجوی تسک‌ها',
+}: SearchBarProps) {
   return (
     <div className="search-bar">
       <SearchIcon size={16} />
       <input
         type="text"
-        placeholder="جستجوی تسک‌ها..."
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        aria-label="جستجوی تسک‌ها"
+        aria-label={label}
       />
       {value !== '' && (
         <button

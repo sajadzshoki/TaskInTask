@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { fromDateTimeInputValue, toDateTimeInputValue } from '../dateUtils'
 import { STATUS_LABELS } from '../labels'
 import { TASK_STATUSES, type Category, type Priority, type Task, type TaskDraft, type TaskStatus } from '../types'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { PersianDateTimeField } from './PersianDateTimeField'
 import { XIcon } from './icons'
 
@@ -42,6 +43,7 @@ export function TaskFormModal({
   )
   const [submitting, setSubmitting] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
+  useBodyScrollLock()
 
   useEffect(() => {
     titleRef.current?.focus()
@@ -91,85 +93,87 @@ export function TaskFormModal({
             <XIcon />
           </button>
         </div>
-        <form onSubmit={handleSubmit}>
-          <label className="field">
-            <span className="field-label">عنوان</span>
-            <input
-              ref={titleRef}
-              type="text"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="چه کاری باید انجام شود؟"
-              maxLength={200}
-            />
-          </label>
+        <form className="modal-form" onSubmit={handleSubmit}>
+          <div className="modal-body">
+            <label className="field">
+              <span className="field-label">عنوان</span>
+              <input
+                ref={titleRef}
+                type="text"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="چه کاری باید انجام شود؟"
+                maxLength={200}
+              />
+            </label>
 
-          <label className="field">
-            <span className="field-label">
-              توضیحات <span className="field-optional">(اختیاری)</span>
-            </span>
-            <textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              rows={3}
-              placeholder="جزئیات بیشتر..."
-              maxLength={2000}
-            />
-          </label>
+            <label className="field">
+              <span className="field-label">
+                توضیحات <span className="field-optional">(اختیاری)</span>
+              </span>
+              <textarea
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                rows={3}
+                placeholder="جزئیات بیشتر..."
+                maxLength={2000}
+              />
+            </label>
 
-          <div className="field">
-            <span className="field-label">تاریخ و ساعت</span>
-            <PersianDateTimeField label="تاریخ" value={scheduledInput} onChange={setScheduledInput} />
-          </div>
+            <div className="field">
+              <span className="field-label">تاریخ و ساعت</span>
+              <PersianDateTimeField label="تاریخ" value={scheduledInput} onChange={setScheduledInput} />
+            </div>
 
-          <label className="field">
-            <span className="field-label">دسته</span>
-            <select
-              className="field-select"
-              value={categoryId ?? ''}
-              onChange={(event) => setCategoryId(event.target.value === '' ? null : event.target.value)}
-            >
-              <option value="">بدون دسته</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="field">
+              <span className="field-label">دسته</span>
+              <select
+                className="field-select"
+                value={categoryId ?? ''}
+                onChange={(event) => setCategoryId(event.target.value === '' ? null : event.target.value)}
+              >
+                <option value="">بدون دسته</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="field">
-            <span className="field-label">وضعیت</span>
-            <select
-              className="field-select"
-              value={status}
-              onChange={(event) => setStatus(event.target.value as TaskStatus)}
-            >
-              {TASK_STATUSES.map((value) => (
-                <option key={value} value={value}>
-                  {STATUS_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="field">
+              <span className="field-label">وضعیت</span>
+              <select
+                className="field-select"
+                value={status}
+                onChange={(event) => setStatus(event.target.value as TaskStatus)}
+              >
+                {TASK_STATUSES.map((value) => (
+                  <option key={value} value={value}>
+                    {STATUS_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <div className="field">
-            <span className="field-label">اولویت</span>
-            <div className="priority-options" role="radiogroup" aria-label="اولویت">
-              {priorities.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={priority === value}
-                  className={`priority-option priority-option-${value}${
-                    priority === value ? ' priority-option-active' : ''
-                  }`}
-                  onClick={() => setPriority(value)}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="field">
+              <span className="field-label">اولویت</span>
+              <div className="priority-options" role="radiogroup" aria-label="اولویت">
+                {priorities.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={priority === value}
+                    className={`priority-option priority-option-${value}${
+                      priority === value ? ' priority-option-active' : ''
+                    }`}
+                    onClick={() => setPriority(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

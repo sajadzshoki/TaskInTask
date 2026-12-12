@@ -1,4 +1,5 @@
 import type { Theme } from '../storage'
+import { marketingHref } from '../routing'
 import { toPersianDigits, type Progress } from '../taskUtils'
 import { LogoutIcon, MoonIcon, RefreshIcon, SunIcon } from './icons'
 
@@ -32,6 +33,9 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
             </span>
           </div>
         )}
+        <a href={marketingHref()} className="button button-secondary button-small header-nav-link">
+          مارکتینگ
+        </a>
         <button
           type="button"
           className={`icon-button${refreshing ? ' is-spinning' : ''}`}
@@ -53,9 +57,14 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
         >
           {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
         </button>
-        <button type="button" className="button button-secondary button-small" onClick={onLogout}>
+        <button
+          type="button"
+          className="button button-secondary button-small header-logout"
+          onClick={onLogout}
+          aria-label="خروج"
+        >
           <LogoutIcon size={14} />
-          <span>خروج</span>
+          <span className="header-action-label">خروج</span>
         </button>
       </div>
     </header>

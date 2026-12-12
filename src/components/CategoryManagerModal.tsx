@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { pickCategoryColor } from '../categoryColors'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import type { Category } from '../types'
 import { toPersianDigits } from '../taskUtils'
 import { TrashIcon, XIcon } from './icons'
@@ -24,6 +25,7 @@ export function CategoryManagerModal({
 }: CategoryManagerModalProps) {
   const [newName, setNewName] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  useBodyScrollLock()
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -63,46 +65,48 @@ export function CategoryManagerModal({
           </button>
         </div>
 
-        <form className="category-create" onSubmit={handleCreate}>
-          <input
-            type="text"
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            placeholder="نام دسته جدید، مثلاً پروژه وبلاگ"
-            maxLength={60}
-            aria-label="نام دسته جدید"
-          />
-          <button type="submit" className="button button-primary" disabled={!canCreate}>
-            افزودن دسته
-          </button>
-        </form>
+        <div className="modal-body">
+          <form className="category-create" onSubmit={handleCreate}>
+            <input
+              type="text"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              placeholder="نام دسته جدید، مثلاً پروژه وبلاگ"
+              maxLength={60}
+              aria-label="نام دسته جدید"
+            />
+            <button type="submit" className="button button-primary" disabled={!canCreate}>
+              افزودن دسته
+            </button>
+          </form>
 
-        <p className="category-note">
-          حذف یک دسته، تسک‌های آن را پاک نمی‌کند؛ آن‌ها بدون دسته می‌شوند.
-        </p>
+          <p className="category-note">
+            حذف یک دسته، تسک‌های آن را پاک نمی‌کند؛ آن‌ها بدون دسته می‌شوند.
+          </p>
 
-        {categories.length === 0 ? (
-          <p className="category-empty">هنوز دسته‌ای نساخته‌ای.</p>
-        ) : (
-          <ul className="category-list">
-            {categories.map((category) => (
-              <CategoryRow
-                key={category.id}
-                category={category}
-                count={countFor(category.id)}
-                onRename={(name) => onUpdate(category.id, { name })}
-                onRecolor={() =>
-                  onUpdate(category.id, {
-                    color: pickCategoryColor(
-                      categories.filter((item) => item.id !== category.id).map((item) => item.color),
-                    ),
-                  })
-                }
-                onDelete={() => onDelete(category.id)}
-              />
-            ))}
-          </ul>
-        )}
+          {categories.length === 0 ? (
+            <p className="category-empty">هنوز دسته‌ای نساخته‌ای.</p>
+          ) : (
+            <ul className="category-list">
+              {categories.map((category) => (
+                <CategoryRow
+                  key={category.id}
+                  category={category}
+                  count={countFor(category.id)}
+                  onRename={(name) => onUpdate(category.id, { name })}
+                  onRecolor={() =>
+                    onUpdate(category.id, {
+                      color: pickCategoryColor(
+                        categories.filter((item) => item.id !== category.id).map((item) => item.color),
+                      ),
+                    })
+                  }
+                  onDelete={() => onDelete(category.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   )

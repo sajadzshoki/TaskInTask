@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import { useTheme } from '../hooks/useTheme'
+import { marketingHref } from '../routing'
 import { EyeIcon, EyeOffIcon, MoonIcon, SunIcon } from './icons'
 
 const LOGIN_ERRORS: Record<string, string> = {
@@ -103,6 +104,10 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
             {submitting ? 'در حال ورود…' : 'ورود'}
           </button>
         </form>
+
+        <p className="login-switch">
+          <a href={marketingHref()}>ورود به مارکتینگ</a>
+        </p>
       </div>
     </div>
   )

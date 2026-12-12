@@ -12,6 +12,22 @@ import {
   type TaskStatus,
 } from '../shared/model.js'
 import {
+  DEFAULT_MARKETING_PURPOSE,
+  MARKETING_CHANNELS,
+  MARKETING_PURPOSES,
+  MARKETING_RECEPTIONS,
+  MAX_MARKETING_APP_NAME_LENGTH,
+  MAX_MARKETING_BUSINESS_NAME_LENGTH,
+  MAX_MARKETING_INSTAGRAM_LENGTH,
+  MAX_MARKETING_NAME_LENGTH,
+  MAX_MARKETING_NOTES_LENGTH,
+  MAX_MARKETING_PHONE_LENGTH,
+  type MarketingChannel,
+  type MarketingContactFilters,
+  type MarketingPurpose,
+  type MarketingReception,
+} from '../shared/marketing.js'
+import {
   createCategory,
   createSubtask,
   createTask,
@@ -36,14 +52,32 @@ import {
   type SubtaskPatch,
   type TaskPatch,
 } from './repository.js'
+import {
+  createMarketingApp,
+  createMarketingContact,
+  deleteMarketingApp,
+  deleteMarketingContact,
+  exportMarketingData,
+  getMarketingWorkspaceState,
+  listMarketingContacts,
+  updateMarketingApp,
+  updateMarketingContact,
+  type MarketingAppPatch,
+  type MarketingContactInput,
+  type MarketingContactPatch,
+} from './marketingRepository.js'
 import { ApiError } from './errors.js'
 import {
   SESSION_MAX_AGE_SECONDS,
   createSessionToken,
   getAuthConfig,
+  getMarketingAuthConfig,
   isValidSessionToken,
+  marketingSessionCookie,
   passwordMatches,
+  readMarketingSessionCookie,
   readSessionCookie,
+  requestIsHttps,
   sessionCookie,
 } from './session.js'
 
@@ -402,6 +436,162 @@ async function route(
   throw new ApiError(404, 'not_found')
 }
 
+const parseMarketingAppName = (value: unknown) =>
+  text(value, 'invalid_name', MAX_MARKETING_APP_NAME_LENGTH)
+const parseMarketingPurpose = (value: unknown): MarketingPurpose =>
+  oneOf(value, MARKETING_PURPOSES, 'invalid_purpose')
+const parseMarketingReception = (value: unknown): MarketingReception | '' => {
+  if (value === '' || value === null) return ''
+  return oneOf(value, MARKETING_RECEPTIONS, 'invalid_reception')
+}
+const parseOptionalText = (value: unknown, code: string, max: number) =>
+  text(value, code, max, { allowEmpty: true })
+
+function parseIdList(value: unknown, code: string): string[] {
+  if (!Array.isArray(value) || value.length > 100) throw invalid(code)
+  const ids = value.map((item) => id(item, code))
+  if (new Set(ids).size !== ids.length) throw invalid(code)
+  return ids
+}
+
+function parseChannelList(value: unknown): MarketingChannel[] {
+  if (!Array.isArray(value) || value.length > MARKETING_CHANNELS.length) {
+    throw invalid('invalid_channels')
+  }
+  const channels = value.map((item) => oneOf(item, MARKETING_CHANNELS, 'invalid_channels'))
+  if (new Set(channels).size !== channels.length) throw invalid('invalid_channels')
+  return channels
+}
+
+function parseMarketingContactCreate(body: Body): MarketingContactInput {
+  return {
+    purpose: field(body, 'purpose', parseMarketingPurpose) ?? DEFAULT_MARKETING_PURPOSE,
+    phone: field(body, 'phone', (v) => parseOptionalText(v, 'invalid_phone', MAX_MARKETING_PHONE_LENGTH)) ?? '',
+    name: field(body, 'name', (v) => parseOptionalText(v, 'invalid_name', MAX_MARKETING_NAME_LENGTH)) ?? '',
+    businessName:
+      field(body, 'businessName', (v) =>
+        parseOptionalText(v, 'invalid_business_name', MAX_MARKETING_BUSINESS_NAME_LENGTH),
+      ) ?? '',
+    instagram:
+      field(body, 'instagram', (v) =>
+        parseOptionalText(v, 'invalid_instagram', MAX_MARKETING_INSTAGRAM_LENGTH),
+      ) ?? '',
+    notes:
+      field(body, 'notes', (v) => parseOptionalText(v, 'invalid_notes', MAX_MARKETING_NOTES_LENGTH)) ?? '',
+    reception: field(body, 'reception', parseMarketingReception) ?? '',
+    appIds: field(body, 'appIds', (v) => parseIdList(v, 'invalid_apps')) ?? [],
+    channels: field(body, 'channels', parseChannelList) ?? [],
+  }
+}
+
+function parseMarketingContactPatch(body: Body): MarketingContactPatch {
+  return {
+    purpose: field(body, 'purpose', parseMarketingPurpose),
+    phone: field(body, 'phone', (v) => parseOptionalText(v, 'invalid_phone', MAX_MARKETING_PHONE_LENGTH)),
+    name: field(body, 'name', (v) => parseOptionalText(v, 'invalid_name', MAX_MARKETING_NAME_LENGTH)),
+    businessName: field(body, 'businessName', (v) =>
+      parseOptionalText(v, 'invalid_business_name', MAX_MARKETING_BUSINESS_NAME_LENGTH),
+    ),
+    instagram: field(body, 'instagram', (v) =>
+      parseOptionalText(v, 'invalid_instagram', MAX_MARKETING_INSTAGRAM_LENGTH),
+    ),
+    notes: field(body, 'notes', (v) => parseOptionalText(v, 'invalid_notes', MAX_MARKETING_NOTES_LENGTH)),
+    reception: field(body, 'reception', parseMarketingReception),
+    appIds: field(body, 'appIds', (v) => parseIdList(v, 'invalid_apps')),
+    channels: field(body, 'channels', parseChannelList),
+  }
+}
+
+function parseMarketingAppPatch(body: Body): MarketingAppPatch {
+  return { name: field(body, 'name', parseMarketingAppName) }
+}
+
+function parseMarketingListQuery(query: URLSearchParams): {
+  page: number
+  filters: MarketingContactFilters
+} {
+  const rawPage = query.get('page') ?? '1'
+  if (!/^[1-9]\d{0,5}$/.test(rawPage)) throw invalid('invalid_page')
+
+  const rawPurpose = query.get('purpose')
+  const rawReception = query.get('reception')
+  const rawApp = query.get('app')
+  const rawChannel = query.get('channel')
+  const rawSearch = query.get('q')
+
+  return {
+    page: Number(rawPage),
+    filters: {
+      purpose:
+        rawPurpose === null || rawPurpose === ''
+          ? null
+          : oneOf(rawPurpose, MARKETING_PURPOSES, 'invalid_purpose'),
+      reception:
+        rawReception === null || rawReception === ''
+          ? null
+          : oneOf(rawReception, MARKETING_RECEPTIONS, 'invalid_reception'),
+      appId: rawApp === null || rawApp === '' || rawApp === 'all' ? null : id(rawApp, 'invalid_app'),
+      channel:
+        rawChannel === null || rawChannel === ''
+          ? null
+          : oneOf(rawChannel, MARKETING_CHANNELS, 'invalid_channel'),
+      query:
+        rawSearch === null ? '' : text(rawSearch, 'invalid_query', MAX_SEARCH_LENGTH, { allowEmpty: true }),
+    },
+  }
+}
+
+async function routeMarketing(
+  method: string,
+  parts: string[],
+  body: Body,
+  query: URLSearchParams,
+): Promise<RouteResult> {
+  // parts: ['marketing', resource, resourceId?]
+  const [, resource, resourceId] = parts
+
+  if (method === 'GET' && resource === 'state' && parts.length === 2) {
+    return ok(await getMarketingWorkspaceState())
+  }
+
+  if (method === 'GET' && resource === 'export' && parts.length === 2) {
+    return ok(await exportMarketingData())
+  }
+
+  if (method === 'GET' && resource === 'contacts' && parts.length === 2) {
+    const { page, filters } = parseMarketingListQuery(query)
+    return ok(await listMarketingContacts(filters, page))
+  }
+
+  if (resource === 'contacts' && parts.length === 2 && method === 'POST') {
+    return created(await createMarketingContact(parseMarketingContactCreate(body)))
+  }
+
+  if (resource === 'contacts' && parts.length === 3) {
+    const contactId = id(resourceId, 'invalid_id')
+    if (method === 'PATCH') return ok(await updateMarketingContact(contactId, parseMarketingContactPatch(body)))
+    if (method === 'DELETE') {
+      await deleteMarketingContact(contactId)
+      return noContent
+    }
+  }
+
+  if (resource === 'apps' && parts.length === 2 && method === 'POST') {
+    return created(await createMarketingApp({ name: parseMarketingAppName(body.name) }))
+  }
+
+  if (resource === 'apps' && parts.length === 3) {
+    const appId = id(resourceId, 'invalid_id')
+    if (method === 'PATCH') return ok(await updateMarketingApp(appId, parseMarketingAppPatch(body)))
+    if (method === 'DELETE') {
+      await deleteMarketingApp(appId)
+      return noContent
+    }
+  }
+
+  throw new ApiError(404, 'not_found')
+}
+
 // ----- HTTP plumbing -----
 
 const JSON_HEADERS = {
@@ -440,7 +630,7 @@ function apiSegments(request: Request): string[] {
 
 /**
  * /api/auth/session, /api/auth/login and /api/auth/logout. These are the only
- * routes that work without a session. The password is checked here, on the
+ * task routes that work without a session. The password is checked here, on the
  * server, and never leaves it.
  */
 async function handleAuth(request: Request, segments: string[]): Promise<Response> {
@@ -450,7 +640,7 @@ async function handleAuth(request: Request, segments: string[]): Promise<Respons
   if (action === 'session' && request.method === 'GET') {
     const config = getAuthConfig()
     const token = readSessionCookie(request.headers.get('cookie'))
-    return jsonResponse(200, { authenticated: isValidSessionToken(config, token) })
+    return jsonResponse(200, { authenticated: isValidSessionToken(config, token, 'task') })
   }
 
   if (action === 'login' && request.method === 'POST') {
@@ -460,25 +650,84 @@ async function handleAuth(request: Request, segments: string[]): Promise<Respons
     if (candidate === '' || !passwordMatches(config, candidate)) {
       throw new ApiError(401, 'invalid_password')
     }
+    const secure = requestIsHttps(request)
     return jsonResponse(
       200,
       { ok: true },
-      { 'Set-Cookie': sessionCookie(createSessionToken(config), SESSION_MAX_AGE_SECONDS) },
+      {
+        'Set-Cookie': sessionCookie(createSessionToken(config, 'task'), SESSION_MAX_AGE_SECONDS, secure),
+      },
     )
   }
 
   if (action === 'logout' && request.method === 'POST') {
     // The token stays valid until it expires. Clearing the cookie is what logs this browser out.
-    return jsonResponse(204, undefined, { 'Set-Cookie': sessionCookie('', 0) })
+    return jsonResponse(204, undefined, {
+      'Set-Cookie': sessionCookie('', 0, requestIsHttps(request)),
+    })
   }
 
   throw new ApiError(404, 'not_found')
 }
 
-/** Rejects the request unless it carries a valid session cookie. */
+/**
+ * /api/marketing/auth/session|login|logout — independent from the task password.
+ */
+async function handleMarketingAuth(request: Request, segments: string[]): Promise<Response> {
+  // segments: ['marketing', 'auth', action]
+  const action = segments[2]
+  if (segments.length !== 3) throw new ApiError(404, 'not_found')
+
+  if (action === 'session' && request.method === 'GET') {
+    const config = getMarketingAuthConfig()
+    const token = readMarketingSessionCookie(request.headers.get('cookie'))
+    return jsonResponse(200, { authenticated: isValidSessionToken(config, token, 'marketing') })
+  }
+
+  if (action === 'login' && request.method === 'POST') {
+    const config = getMarketingAuthConfig()
+    const body = asObject(await readJsonBody(request))
+    const candidate = typeof body.password === 'string' ? body.password : ''
+    if (candidate === '' || !passwordMatches(config, candidate)) {
+      throw new ApiError(401, 'invalid_password')
+    }
+    const secure = requestIsHttps(request)
+    return jsonResponse(
+      200,
+      { ok: true },
+      {
+        'Set-Cookie': marketingSessionCookie(
+          createSessionToken(config, 'marketing'),
+          SESSION_MAX_AGE_SECONDS,
+          secure,
+        ),
+      },
+    )
+  }
+
+  if (action === 'logout' && request.method === 'POST') {
+    return jsonResponse(204, undefined, {
+      'Set-Cookie': marketingSessionCookie('', 0, requestIsHttps(request)),
+    })
+  }
+
+  throw new ApiError(404, 'not_found')
+}
+
+/** Rejects the request unless it carries a valid task session cookie. */
 function requireSession(request: Request): void {
   const config = getAuthConfig()
-  if (!isValidSessionToken(config, readSessionCookie(request.headers.get('cookie')))) {
+  if (!isValidSessionToken(config, readSessionCookie(request.headers.get('cookie')), 'task')) {
+    throw new ApiError(401, 'unauthorized')
+  }
+}
+
+/** Rejects the request unless it carries a valid marketing session cookie. */
+function requireMarketingSession(request: Request): void {
+  const config = getMarketingAuthConfig()
+  if (
+    !isValidSessionToken(config, readMarketingSessionCookie(request.headers.get('cookie')), 'marketing')
+  ) {
     throw new ApiError(401, 'unauthorized')
   }
 }
@@ -488,14 +737,22 @@ export async function handleRequest(request: Request): Promise<Response> {
   try {
     const segments = apiSegments(request)
     if (segments[0] === 'auth') return await handleAuth(request, segments)
+    if (segments[0] === 'marketing' && segments[1] === 'auth') {
+      return await handleMarketingAuth(request, segments)
+    }
 
-    // Check the session before reading the body or touching the database.
-    requireSession(request)
+    // Check the matching session before reading the body or touching the database.
+    if (segments[0] === 'marketing') requireMarketingSession(request)
+    else requireSession(request)
 
     const method = request.method
     const body =
       method === 'POST' || method === 'PATCH' ? asObject(await readJsonBody(request)) : {}
-    const result = await route(method, segments, body, new URL(request.url).searchParams)
+    const query = new URL(request.url).searchParams
+    const result =
+      segments[0] === 'marketing'
+        ? await routeMarketing(method, segments, body, query)
+        : await route(method, segments, body, query)
     return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {

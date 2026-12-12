@@ -57,8 +57,10 @@ function taskApiPlugin(): Plugin {
 export default defineConfig(({ mode }) => {
   // Make .env.local values visible to the API code running inside Vite.
   // Only server-side prefixes are listed: they must never reach the browser bundle.
-  const env = loadEnv(mode, process.cwd(), ['TURSO_', 'APP_', 'SESSION_', 'DEV'])
-  for (const [key, value] of Object.entries(env)) process.env[key] ??= value
+  const env = loadEnv(mode, process.cwd(), ['TURSO_', 'APP_', 'SESSION_', 'DEV', 'MARKETING_'])
+  // Assign (not ??=) so restarting after .env.local edits actually picks up new values.
+  // Otherwise a previous DEV=false sticks in process.env and local SQLite never activates.
+  for (const [key, value] of Object.entries(env)) process.env[key] = value
 
   return {
     plugins: [react(), taskApiPlugin()],

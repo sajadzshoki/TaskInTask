@@ -8,6 +8,15 @@ import type {
   TaskPage,
   WorkspaceState,
 } from './types'
+import type {
+  MarketingApp,
+  MarketingContact,
+  MarketingContactDraft,
+  MarketingContactFilters,
+  MarketingContactPage,
+  MarketingExportState,
+  MarketingWorkspaceState,
+} from '../shared/marketing'
 import { dayRangeToInstants } from './dateUtils'
 
 /** Thrown for any failed request; `code` is the server's machine-readable error. */
@@ -21,10 +30,16 @@ export class ApiError extends Error {
 }
 
 let unauthorizedHandler: (() => void) | null = null
+let marketingUnauthorizedHandler: (() => void) | null = null
 
-/** Called when the server reports that the session has ended (for example, after expiry). */
+/** Called when the server reports that the task session has ended. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler
+}
+
+/** Called when the server reports that the marketing session has ended. */
+export function setMarketingUnauthorizedHandler(handler: (() => void) | null): void {
+  marketingUnauthorizedHandler = handler
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -53,7 +68,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
         ? data.error
         : 'request_failed'
-    if (response.status === 401 && code === 'unauthorized') unauthorizedHandler?.()
+    if (response.status === 401 && code === 'unauthorized') {
+      if (path.startsWith('/marketing')) marketingUnauthorizedHandler?.()
+      else unauthorizedHandler?.()
+    }
     throw new ApiError(response.status, code)
   }
   return data as T
@@ -114,4 +132,38 @@ export const api = {
 
   importData: (payload: { categories: Category[]; tasks: Task[] }) =>
     request<{ ok: true }>('POST', '/import', payload),
+
+  marketing: {
+    session: {
+      check: () => request<{ authenticated: boolean }>('GET', '/marketing/auth/session'),
+      login: (password: string) =>
+        request<{ ok: true }>('POST', '/marketing/auth/login', { password }),
+      logout: () => request<void>('POST', '/marketing/auth/logout'),
+    },
+
+    loadState: () => request<MarketingWorkspaceState>('GET', '/marketing/state'),
+
+    listContacts: (filters: MarketingContactFilters, page: number) => {
+      const params = new URLSearchParams({ page: String(page) })
+      if (filters.purpose !== null) params.set('purpose', filters.purpose)
+      if (filters.reception !== null) params.set('reception', filters.reception)
+      if (filters.appId !== null) params.set('app', filters.appId)
+      if (filters.channel !== null) params.set('channel', filters.channel)
+      if (filters.query !== '') params.set('q', filters.query)
+      return request<MarketingContactPage>('GET', `/marketing/contacts?${params.toString()}`)
+    },
+
+    exportData: () => request<MarketingExportState>('GET', '/marketing/export'),
+
+    createApp: (name: string) => request<MarketingApp>('POST', '/marketing/apps', { name }),
+    updateApp: (id: string, patch: { name: string }) =>
+      request<MarketingApp>('PATCH', `/marketing/apps/${segment(id)}`, patch),
+    deleteApp: (id: string) => request<void>('DELETE', `/marketing/apps/${segment(id)}`),
+
+    createContact: (draft: MarketingContactDraft) =>
+      request<MarketingContact>('POST', '/marketing/contacts', draft),
+    updateContact: (id: string, patch: Partial<MarketingContactDraft>) =>
+      request<MarketingContact>('PATCH', `/marketing/contacts/${segment(id)}`, patch),
+    deleteContact: (id: string) => request<void>('DELETE', `/marketing/contacts/${segment(id)}`),
+  },
 }
