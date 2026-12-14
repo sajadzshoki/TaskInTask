@@ -159,6 +159,15 @@ export function RefreshIcon({ size = 18 }: IconProps) {
   )
 }
 
+/** Arc used with `.is-spinning` / `.button-spinner` while a mutation is in flight. */
+export function SpinnerIcon({ size = 18 }: IconProps) {
+  return (
+    <svg {...svgProps(size)}>
+      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+    </svg>
+  )
+}
+
 export function ChevronRightIcon({ size = 18 }: IconProps) {
   return (
     <svg {...svgProps(size)}>

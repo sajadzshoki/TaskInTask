@@ -1,16 +1,17 @@
+import { useState } from 'react'
 import {
   MARKETING_PURPOSE_LABELS,
   MARKETING_RECEPTION_LABELS,
 } from '../labels'
 import type { MarketingApp, MarketingContact } from '../../shared/marketing'
 import { MarketingChannelIcons } from './MarketingChannelIcon'
-import { EditIcon, TrashIcon } from './icons'
+import { EditIcon, SpinnerIcon, TrashIcon } from './icons'
 
 interface MarketingContactTableProps {
   contacts: MarketingContact[]
   appsById: Map<string, MarketingApp>
   onEdit: (contact: MarketingContact) => void
-  onDelete: (contact: MarketingContact) => void
+  onDelete: (contact: MarketingContact) => Promise<boolean>
 }
 
 function cell(value: string): string {
@@ -31,6 +32,19 @@ export function MarketingContactTable({
   onEdit,
   onDelete,
 }: MarketingContactTableProps) {
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  const handleDelete = async (contact: MarketingContact) => {
+    if (deletingId) return
+    if (!window.confirm('این مخاطب حذف شود؟')) return
+    setDeletingId(contact.id)
+    try {
+      await onDelete(contact)
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   return (
     <div className="marketing-table-wrap">
       <table className="marketing-table">
@@ -55,9 +69,10 @@ export function MarketingContactTable({
             const appNames = contact.appIds
               .map((id) => appsById.get(id)?.name)
               .filter((name): name is string => Boolean(name))
+            const deleting = deletingId === contact.id
 
             return (
-              <tr key={contact.id}>
+              <tr key={contact.id} aria-busy={deleting}>
                 <td>
                   <span className={`purpose-pill purpose-${contact.purpose}`}>
                     {MARKETING_PURPOSE_LABELS[contact.purpose]}
@@ -118,6 +133,7 @@ export function MarketingContactTable({
                       type="button"
                       className="icon-button icon-button-small"
                       onClick={() => onEdit(contact)}
+                      disabled={deletingId !== null}
                       aria-label="ویرایش مخاطب"
                       title="ویرایش"
                     >
@@ -125,14 +141,14 @@ export function MarketingContactTable({
                     </button>
                     <button
                       type="button"
-                      className="icon-button icon-button-small icon-button-danger"
-                      onClick={() => {
-                        if (window.confirm('این مخاطب حذف شود؟')) onDelete(contact)
-                      }}
+                      className={`icon-button icon-button-small icon-button-danger${deleting ? ' is-spinning' : ''}`}
+                      onClick={() => void handleDelete(contact)}
+                      disabled={deletingId !== null}
+                      aria-busy={deleting}
                       aria-label="حذف مخاطب"
-                      title="حذف"
+                      title={deleting ? 'در حال حذف…' : 'حذف'}
                     >
-                      <TrashIcon size={15} />
+                      {deleting ? <SpinnerIcon size={15} /> : <TrashIcon size={15} />}
                     </button>
                   </div>
                 </td>

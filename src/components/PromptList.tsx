@@ -9,8 +9,8 @@ interface PromptListProps {
   prompts: Prompt[]
   onAdd: (title: string, content: string) => Promise<boolean>
   onUpdate: (promptId: string, title: string, content: string) => Promise<boolean>
-  onSetExecuted: (promptId: string, executed: boolean) => void
-  onDelete: (promptId: string) => void
+  onSetExecuted: (promptId: string, executed: boolean) => Promise<boolean>
+  onDelete: (promptId: string) => Promise<boolean>
 }
 
 /** All prompts of a task, with a form to add a new one. */

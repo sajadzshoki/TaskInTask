@@ -178,11 +178,11 @@ export function TaskFormModal({
           </div>
 
           <div className="modal-actions">
-            <button type="button" className="button button-secondary" onClick={onClose}>
+            <button type="button" className="button button-secondary" onClick={onClose} disabled={submitting}>
               انصراف
             </button>
-            <button type="submit" className="button button-primary" disabled={!canSubmit}>
-              {task ? 'ذخیره تغییرات' : 'ایجاد تسک'}
+            <button type="submit" className="button button-primary" disabled={!canSubmit} aria-busy={submitting}>
+              {submitting ? (task ? 'در حال ذخیره…' : 'در حال ایجاد…') : task ? 'ذخیره تغییرات' : 'ایجاد تسک'}
             </button>
           </div>
         </form>

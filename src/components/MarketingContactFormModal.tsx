@@ -112,8 +112,7 @@ export function MarketingContactFormModal({
       instagram: draft.instagram.trim(),
       notes: draft.notes.trim(),
     })
-    setSubmitting(false)
-    if (!ok) return
+    if (!ok) setSubmitting(false)
   }
 
   const title = contact ? 'ویرایش مخاطب' : 'مخاطب جدید'

@@ -167,7 +167,7 @@ export function MarketingApp() {
           contacts={visibleContacts}
           appsById={appsById}
           onEdit={(contact) => setContactModal({ contact })}
-          onDelete={(contact) => void workspace.deleteContact(contact.id)}
+          onDelete={(contact) => workspace.deleteContact(contact.id)}
         />
         <Pagination page={safePage} pageCount={pageCount} total={total} onChange={setPage} />
       </>
@@ -181,7 +181,7 @@ export function MarketingApp() {
         onToggleTheme={toggleTheme}
         onRefresh={() => void workspace.refresh()}
         refreshing={workspace.refreshing}
-        onLogout={() => void logout()}
+        onLogout={logout}
       />
 
       <main className="app-main marketing-main">

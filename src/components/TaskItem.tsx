@@ -1,13 +1,21 @@
-import { useState, type CSSProperties, type MouseEvent } from 'react'
+import { useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { MAX_SUBTASK_TITLE_LENGTH, type Category, type Task, type TaskStatus } from '../types'
 import { formatScheduledAt } from '../dateUtils'
-import { getTaskProgress, isTaskDone } from '../taskUtils'
+import { getTaskProgress, isTaskDone, toPersianDigits } from '../taskUtils'
 import { PriorityBadge } from './PriorityBadge'
 import { ProgressBar } from './ProgressBar'
 import { PromptList } from './PromptList'
 import { StatusSelect } from './StatusSelect'
 import { SubtaskItem } from './SubtaskItem'
-import { CalendarIcon, ChevronDownIcon, EditIcon, PlusIcon, StarIcon, TrashIcon } from './icons'
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  EditIcon,
+  PlusIcon,
+  SpinnerIcon,
+  StarIcon,
+  TrashIcon,
+} from './icons'
 
 interface TaskItemProps {
   task: Task
@@ -15,19 +23,21 @@ interface TaskItemProps {
   /** Open state is owned by the list, so the "expand all" controls can change it. */
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
-  onStatusChange: (status: TaskStatus) => void
-  onToggleFavorite: (favorite: boolean) => void
+  onStatusChange: (status: TaskStatus) => Promise<boolean>
+  onToggleFavorite: (favorite: boolean) => Promise<boolean>
   onEdit: () => void
-  onDelete: () => void
+  onDelete: () => Promise<boolean>
   onAddPrompt: (title: string, content: string) => Promise<boolean>
   onUpdatePrompt: (promptId: string, title: string, content: string) => Promise<boolean>
-  onSetPromptExecuted: (promptId: string, executed: boolean) => void
-  onDeletePrompt: (promptId: string) => void
-  onAddSubtask: (title: string) => void
-  onToggleSubtask: (subtaskId: string, completed: boolean) => void
-  onEditSubtask: (subtaskId: string, title: string) => void
-  onDeleteSubtask: (subtaskId: string) => void
+  onSetPromptExecuted: (promptId: string, executed: boolean) => Promise<boolean>
+  onDeletePrompt: (promptId: string) => Promise<boolean>
+  onAddSubtask: (title: string) => Promise<boolean>
+  onToggleSubtask: (subtaskId: string, completed: boolean) => Promise<boolean>
+  onEditSubtask: (subtaskId: string, title: string) => Promise<boolean>
+  onDeleteSubtask: (subtaskId: string) => Promise<boolean>
 }
+
+type TaskBusy = null | 'favorite' | 'delete' | 'status' | 'add-subtask'
 
 export function TaskItem({
   task,
@@ -48,8 +58,25 @@ export function TaskItem({
   onDeleteSubtask,
 }: TaskItemProps) {
   const [newSubtask, setNewSubtask] = useState('')
+  const [completedOpen, setCompletedOpen] = useState(false)
+  const [busy, setBusy] = useState<TaskBusy>(null)
+  const busyLock = useRef(false)
   const progress = getTaskProgress(task)
   const done = isTaskDone(task)
+  const completedSubtasks = task.subtasks.filter((subtask) => subtask.completed)
+  const openSubtasks = task.subtasks.filter((subtask) => !subtask.completed)
+
+  const run = async (key: Exclude<TaskBusy, null>, action: () => Promise<boolean>) => {
+    if (busyLock.current) return
+    busyLock.current = true
+    setBusy(key)
+    try {
+      await action()
+    } finally {
+      busyLock.current = false
+      setBusy(null)
+    }
+  }
 
   /** Clicking the card's empty space or text toggles the details. Controls and the open panel are excluded. */
   const handleCardClick = (event: MouseEvent<HTMLLIElement>) => {
@@ -62,10 +89,15 @@ export function TaskItem({
 
   const submitNewSubtask = () => {
     const title = newSubtask.trim()
-    if (!title) return
-    onAddSubtask(title)
-    setNewSubtask('')
-    onExpandedChange(true)
+    if (!title || busy) return
+    void run('add-subtask', async () => {
+      const ok = await onAddSubtask(title)
+      if (ok) {
+        setNewSubtask('')
+        onExpandedChange(true)
+      }
+      return ok
+    })
   }
 
   const classes = [
@@ -75,8 +107,10 @@ export function TaskItem({
     task.favorite && 'is-favorite',
   ].filter(Boolean)
 
+  const actionsLocked = busy === 'delete' || busy === 'favorite'
+
   return (
-    <li className={classes.join(' ')} onClick={handleCardClick}>
+    <li className={classes.join(' ')} onClick={handleCardClick} aria-busy={busy !== null}>
       <div className="task-main">
         <div className="task-content">
           <div className="task-head">
@@ -96,31 +130,38 @@ export function TaskItem({
         <div className="item-actions">
           <button
             type="button"
-            className={`icon-button icon-button-small favorite-button${task.favorite ? ' is-favorite' : ''}`}
-            onClick={() => onToggleFavorite(!task.favorite)}
+            className={`icon-button icon-button-small favorite-button${task.favorite ? ' is-favorite' : ''}${
+              busy === 'favorite' ? ' is-spinning' : ''
+            }`}
+            onClick={() => void run('favorite', () => onToggleFavorite(!task.favorite))}
+            disabled={actionsLocked}
+            aria-busy={busy === 'favorite'}
             aria-label={
               task.favorite
                 ? `حذف «${task.title}» از موارد مورد علاقه`
                 : `افزودن «${task.title}» به موارد مورد علاقه`
             }
           >
-            <StarIcon size={15} filled={task.favorite} />
+            {busy === 'favorite' ? <SpinnerIcon size={15} /> : <StarIcon size={15} filled={task.favorite} />}
           </button>
           <button
             type="button"
             className="icon-button icon-button-small"
             onClick={onEdit}
+            disabled={actionsLocked}
             aria-label={`ویرایش تسک «${task.title}»`}
           >
             <EditIcon size={14} />
           </button>
           <button
             type="button"
-            className="icon-button icon-button-small icon-button-danger"
-            onClick={onDelete}
+            className={`icon-button icon-button-small icon-button-danger${busy === 'delete' ? ' is-spinning' : ''}`}
+            onClick={() => void run('delete', onDelete)}
+            disabled={actionsLocked}
+            aria-busy={busy === 'delete'}
             aria-label={`حذف تسک «${task.title}»`}
           >
-            <TrashIcon size={14} />
+            {busy === 'delete' ? <SpinnerIcon size={14} /> : <TrashIcon size={14} />}
           </button>
           <button
             type="button"
@@ -136,7 +177,13 @@ export function TaskItem({
 
       {/* Full card width: status on the right, date + progress on the far left. */}
       <div className="task-footer">
-        <StatusSelect value={task.status} taskTitle={task.title} onChange={onStatusChange} />
+        <StatusSelect
+          value={task.status}
+          taskTitle={task.title}
+          busy={busy === 'status'}
+          disabled={busy === 'delete'}
+          onChange={(next) => void run('status', () => onStatusChange(next))}
+        />
         <div className="task-footer-meta">
           <ProgressBar percent={progress.percent} completed={progress.completed} total={progress.total} />
           <time className="task-date" dateTime={task.scheduledAt}>
@@ -156,9 +203,42 @@ export function TaskItem({
           )}
 
           <p className="subsection-title">زیرتسک‌ها</p>
-          {task.subtasks.length > 0 && (
+
+          {completedSubtasks.length > 0 && (
+            <div className="subtask-completed-group">
+              <button
+                type="button"
+                className={`subtask-completed-toggle${completedOpen ? ' is-open' : ''}`}
+                onClick={() => setCompletedOpen((open) => !open)}
+                aria-expanded={completedOpen}
+              >
+                <span className={`chevron${completedOpen ? ' chevron-open' : ''}`}>
+                  <ChevronDownIcon size={14} />
+                </span>
+                <span>
+                  انجام‌شده
+                  <span className="subsection-count"> {toPersianDigits(completedSubtasks.length)}</span>
+                </span>
+              </button>
+              {completedOpen && (
+                <ul className="subtask-list">
+                  {completedSubtasks.map((subtask) => (
+                    <SubtaskItem
+                      key={subtask.id}
+                      subtask={subtask}
+                      onToggle={() => onToggleSubtask(subtask.id, !subtask.completed)}
+                      onEdit={(title) => onEditSubtask(subtask.id, title)}
+                      onDelete={() => onDeleteSubtask(subtask.id)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {openSubtasks.length > 0 && (
             <ul className="subtask-list">
-              {task.subtasks.map((subtask) => (
+              {openSubtasks.map((subtask) => (
                 <SubtaskItem
                   key={subtask.id}
                   subtask={subtask}
@@ -177,14 +257,21 @@ export function TaskItem({
               placeholder="افزودن زیرتسک..."
               value={newSubtask}
               maxLength={MAX_SUBTASK_TITLE_LENGTH}
+              disabled={busy === 'add-subtask'}
               onChange={(event) => setNewSubtask(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') submitNewSubtask()
               }}
               aria-label={`افزودن زیرتسک به «${task.title}»`}
             />
-            <button type="button" className="button button-small" onClick={submitNewSubtask} disabled={newSubtask.trim() === ''}>
-              افزودن
+            <button
+              type="button"
+              className="button button-small"
+              onClick={submitNewSubtask}
+              disabled={newSubtask.trim() === '' || busy === 'add-subtask'}
+              aria-busy={busy === 'add-subtask'}
+            >
+              {busy === 'add-subtask' ? 'در حال افزودن…' : 'افزودن'}
             </button>
           </div>
 

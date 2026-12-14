@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import type { Theme } from '../storage'
 import { marketingHref } from '../routing'
 import { toPersianDigits, type Progress } from '../taskUtils'
-import { LogoutIcon, MoonIcon, RefreshIcon, SunIcon } from './icons'
+import { LogoutIcon, MoonIcon, RefreshIcon, SpinnerIcon, SunIcon } from './icons'
 
 interface HeaderProps {
   theme: Theme
@@ -9,10 +10,22 @@ interface HeaderProps {
   progress: Progress
   onRefresh: () => void
   refreshing: boolean
-  onLogout: () => void
+  onLogout: () => Promise<void>
 }
 
 export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, onLogout }: HeaderProps) {
+  const [loggingOut, setLoggingOut] = useState(false)
+
+  const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
+    try {
+      await onLogout()
+    } finally {
+      setLoggingOut(false)
+    }
+  }
+
   return (
     <header className="site-nav">
       <div className="site-nav-inner">
@@ -41,7 +54,7 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
             type="button"
             className={`icon-button${refreshing ? ' is-spinning' : ''}`}
             onClick={onRefresh}
-            disabled={refreshing}
+            disabled={refreshing || loggingOut}
             aria-label="بارگذاری دوباره اطلاعات"
             aria-busy={refreshing}
             title="بارگذاری دوباره اطلاعات"
@@ -52,18 +65,21 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
             type="button"
             className="icon-button"
             onClick={onToggleTheme}
+            disabled={loggingOut}
             aria-label={theme === 'dark' ? 'تغییر به حالت روشن' : 'تغییر به حالت تاریک'}
           >
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
           <button
             type="button"
-            className="button button-secondary button-small site-nav-logout"
-            onClick={onLogout}
+            className={`button button-secondary button-small site-nav-logout${loggingOut ? ' is-loading' : ''}`}
+            onClick={() => void handleLogout()}
+            disabled={loggingOut}
+            aria-busy={loggingOut}
             aria-label="خروج"
           >
-            <LogoutIcon size={14} />
-            <span className="site-nav-logout-label">خروج</span>
+            {loggingOut ? <SpinnerIcon size={14} /> : <LogoutIcon size={14} />}
+            <span className="site-nav-logout-label">{loggingOut ? 'در حال خروج…' : 'خروج'}</span>
           </button>
         </div>
       </div>

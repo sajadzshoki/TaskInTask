@@ -54,6 +54,7 @@ export function PromptForm({
           value={title}
           maxLength={120}
           placeholder="مثلاً: طراحی صفحه اصلی"
+          disabled={submitting}
           onChange={(event) => setTitle(event.target.value)}
         />
       </label>
@@ -67,6 +68,7 @@ export function PromptForm({
           rows={12}
           maxLength={50000}
           placeholder="پرامپت را اینجا بنویس..."
+          disabled={submitting}
           onChange={(event) => setContent(event.target.value)}
           onKeyDown={handleKeyDown}
         />
@@ -75,11 +77,21 @@ export function PromptForm({
       <div className="prompt-actions">
         <span className="prompt-shortcut">Ctrl + Enter برای ذخیره</span>
         <div className="prompt-buttons">
-          <button type="button" className="button button-secondary button-small" onClick={onCancel}>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={onCancel}
+            disabled={submitting}
+          >
             انصراف
           </button>
-          <button type="submit" className="button button-primary button-small" disabled={!canSubmit}>
-            {submitLabel}
+          <button
+            type="submit"
+            className="button button-primary button-small"
+            disabled={!canSubmit}
+            aria-busy={submitting}
+          >
+            {submitting ? 'در حال ذخیره…' : submitLabel}
           </button>
         </div>
       </div>

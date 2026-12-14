@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { MarketingApp } from '../../shared/marketing'
 import { MAX_MARKETING_APP_NAME_LENGTH } from '../../shared/marketing'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
@@ -39,7 +39,7 @@ export function MarketingAppManagerModal({
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault()
     const name = newName.trim()
-    if (!name) return
+    if (!name || submitting) return
     setSubmitting(true)
     const ok = await onCreate(name)
     setSubmitting(false)
@@ -63,7 +63,7 @@ export function MarketingAppManagerModal({
         </div>
 
         <div className="modal-body">
-          <form className="category-create" onSubmit={handleCreate}>
+          <form className="category-create" onSubmit={(event) => void handleCreate(event)}>
             <input
               type="text"
               value={newName}
@@ -71,9 +71,10 @@ export function MarketingAppManagerModal({
               placeholder="نام اپ جدید"
               maxLength={MAX_MARKETING_APP_NAME_LENGTH}
               aria-label="نام اپ جدید"
+              disabled={submitting}
             />
-            <button type="submit" className="button button-primary" disabled={!canCreate}>
-              افزودن اپ
+            <button type="submit" className="button button-primary" disabled={!canCreate} aria-busy={submitting}>
+              {submitting ? 'در حال افزودن…' : 'افزودن اپ'}
             </button>
           </form>
 
@@ -115,10 +116,24 @@ function AppRow({
 }) {
   const [draft, setDraft] = useState(app.name)
   const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState<null | 'rename' | 'delete'>(null)
+  const busyLock = useRef(false)
 
   useEffect(() => {
     setDraft(app.name)
   }, [app.name])
+
+  const run = async (key: 'rename' | 'delete', action: () => Promise<boolean>) => {
+    if (busyLock.current) return
+    busyLock.current = true
+    setBusy(key)
+    try {
+      await action()
+    } finally {
+      busyLock.current = false
+      setBusy(null)
+    }
+  }
 
   const commit = () => {
     const name = draft.trim()
@@ -126,17 +141,20 @@ function AppRow({
       setDraft(app.name)
       return
     }
-    if (name !== app.name) void onRename(name)
+    if (name !== app.name) void run('rename', () => onRename(name))
   }
 
+  const locked = busy !== null
+
   return (
-    <li className="category-row">
+    <li className="category-row" aria-busy={locked}>
       <input
         className="category-name-input"
         type="text"
         value={draft}
         maxLength={MAX_MARKETING_APP_NAME_LENGTH}
         aria-label="نام اپ"
+        disabled={locked}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
@@ -151,13 +169,20 @@ function AppRow({
       <div className="category-actions">
         {confirming ? (
           <>
-            <button type="button" className="button button-danger button-small" onClick={() => void onDelete()}>
-              حذف
+            <button
+              type="button"
+              className="button button-danger button-small"
+              onClick={() => void run('delete', onDelete)}
+              disabled={locked}
+              aria-busy={busy === 'delete'}
+            >
+              {busy === 'delete' ? 'در حال حذف…' : 'حذف'}
             </button>
             <button
               type="button"
               className="button button-secondary button-small"
               onClick={() => setConfirming(false)}
+              disabled={locked}
             >
               انصراف
             </button>
@@ -167,6 +192,7 @@ function AppRow({
             type="button"
             className="icon-button icon-button-small icon-button-danger"
             onClick={() => setConfirming(true)}
+            disabled={locked}
             aria-label={`حذف اپ «${app.name}»`}
           >
             <TrashIcon size={14} />

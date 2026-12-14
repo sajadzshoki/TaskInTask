@@ -220,18 +220,18 @@ export default function App() {
               category={task.categoryId ? categoryById.get(task.categoryId) : undefined}
               expanded={expandedIds.has(task.id)}
               onExpandedChange={(expanded) => setTaskExpanded(task.id, expanded)}
-              onStatusChange={(next) => void workspace.updateTask(task.id, { status: next })}
-              onToggleFavorite={(favorite) => void workspace.updateTask(task.id, { favorite })}
+              onStatusChange={(next) => workspace.updateTask(task.id, { status: next })}
+              onToggleFavorite={(favorite) => workspace.updateTask(task.id, { favorite })}
               onEdit={() => setTaskModal({ task })}
-              onDelete={() => void workspace.deleteTask(task.id)}
+              onDelete={() => workspace.deleteTask(task.id)}
               onAddPrompt={(title, content) => workspace.createPrompt(task.id, { title, content })}
               onUpdatePrompt={(promptId, title, content) => workspace.updatePrompt(promptId, { title, content })}
-              onSetPromptExecuted={(promptId, executed) => void workspace.setPromptExecuted(promptId, executed)}
-              onDeletePrompt={(promptId) => void workspace.deletePrompt(promptId)}
-              onAddSubtask={(title) => void workspace.createSubtask(task.id, title)}
-              onToggleSubtask={(subtaskId, completed) => void workspace.updateSubtask(subtaskId, { completed })}
-              onEditSubtask={(subtaskId, title) => void workspace.updateSubtask(subtaskId, { title })}
-              onDeleteSubtask={(subtaskId) => void workspace.deleteSubtask(subtaskId)}
+              onSetPromptExecuted={(promptId, executed) => workspace.setPromptExecuted(promptId, executed)}
+              onDeletePrompt={(promptId) => workspace.deletePrompt(promptId)}
+              onAddSubtask={(title) => workspace.createSubtask(task.id, title)}
+              onToggleSubtask={(subtaskId, completed) => workspace.updateSubtask(subtaskId, { completed })}
+              onEditSubtask={(subtaskId, title) => workspace.updateSubtask(subtaskId, { title })}
+              onDeleteSubtask={(subtaskId) => workspace.deleteSubtask(subtaskId)}
             />
           ))}
         </ul>
@@ -248,7 +248,7 @@ export default function App() {
         progress={stats?.progress ?? NO_PROGRESS}
         onRefresh={() => void workspace.refresh()}
         refreshing={workspace.refreshing}
-        onLogout={() => void logout()}
+        onLogout={logout}
       />
 
       <main className="app-main">
