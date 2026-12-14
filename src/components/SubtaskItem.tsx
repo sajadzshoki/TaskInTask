@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Subtask } from '../types'
+import { MAX_SUBTASK_TITLE_LENGTH, type Subtask } from '../types'
 import { CheckIcon, EditIcon, TrashIcon } from './icons'
 import { CopyButton } from './CopyButton'
 
@@ -38,6 +38,7 @@ export function SubtaskItem({ subtask, onToggle, onEdit, onDelete }: SubtaskItem
         <input
           className="subtask-input subtask-input-editing"
           value={draft}
+          maxLength={MAX_SUBTASK_TITLE_LENGTH}
           autoFocus
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}

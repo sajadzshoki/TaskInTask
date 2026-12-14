@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type MouseEvent } from 'react'
-import type { Category, Task, TaskStatus } from '../types'
+import { MAX_SUBTASK_TITLE_LENGTH, type Category, type Task, type TaskStatus } from '../types'
 import { formatScheduledAt } from '../dateUtils'
 import { getTaskProgress, isTaskDone } from '../taskUtils'
 import { PriorityBadge } from './PriorityBadge'
@@ -176,6 +176,7 @@ export function TaskItem({
               type="text"
               placeholder="افزودن زیرتسک..."
               value={newSubtask}
+              maxLength={MAX_SUBTASK_TITLE_LENGTH}
               onChange={(event) => setNewSubtask(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') submitNewSubtask()

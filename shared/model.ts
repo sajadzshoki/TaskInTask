@@ -20,7 +20,7 @@ export const MAX_DESCRIPTION_LENGTH = 2000
 export const MAX_PROMPT_LENGTH = 50000
 export const MAX_PROMPT_TITLE_LENGTH = 120
 export const MAX_CATEGORY_NAME_LENGTH = 60
-export const MAX_SUBTASK_TITLE_LENGTH = 200
+export const MAX_SUBTASK_TITLE_LENGTH = 2000
 
 export interface Category {
   id: string
