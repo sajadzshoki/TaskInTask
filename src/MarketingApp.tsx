@@ -9,7 +9,7 @@ import {
   LOAD_ERROR_MESSAGE,
   useMarketingWorkspace,
 } from './hooks/useMarketingWorkspace'
-import { useMarketingSession } from './components/MarketingSessionGate'
+import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
 import {
   buildMarketingExcelFile,
@@ -36,7 +36,7 @@ const EXPORT_ERROR_MESSAGE = 'خروجی ساخته نشد. اتصال را بر
 
 export function MarketingApp() {
   const { theme, toggleTheme } = useTheme()
-  const { logout } = useMarketingSession()
+  const { logout } = useSession()
   const workspace = useMarketingWorkspace()
   const {
     status,

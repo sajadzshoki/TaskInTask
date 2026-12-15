@@ -7,11 +7,10 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { MarketingApp } from './MarketingApp'
 import { SessionGate } from './components/SessionGate'
-import { MarketingSessionGate } from './components/MarketingSessionGate'
 import { getAppArea, type AppArea } from './routing'
 import './styles.css'
 
-function Root() {
+function AppShell() {
   const [area, setArea] = useState<AppArea>(() => getAppArea())
 
   useEffect(() => {
@@ -20,23 +19,14 @@ function Root() {
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
-  if (area === 'marketing') {
-    return (
-      <MarketingSessionGate>
-        <MarketingApp />
-      </MarketingSessionGate>
-    )
-  }
-
-  return (
-    <SessionGate>
-      <App />
-    </SessionGate>
-  )
+  if (area === 'marketing') return <MarketingApp />
+  return <App />
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Root />
+    <SessionGate>
+      <AppShell />
+    </SessionGate>
   </StrictMode>,
 )

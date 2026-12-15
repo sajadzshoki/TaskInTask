@@ -106,9 +106,9 @@ interface Clause {
   args: InValue[]
 }
 
-function contactClauses(filters: MarketingContactFilters): Clause {
-  const clauses: string[] = []
-  const args: InValue[] = []
+function contactClauses(userId: string, filters: MarketingContactFilters): Clause {
+  const clauses: string[] = ['c.user_id = ?']
+  const args: InValue[] = [userId]
 
   if (filters.purpose !== null) {
     clauses.push('c.purpose = ?')
@@ -140,14 +140,14 @@ function contactClauses(filters: MarketingContactFilters): Clause {
         OR c.notes LIKE ? ESCAPE '\\'
         OR EXISTS (
           SELECT 1 FROM marketing_contact_apps ca
-          JOIN marketing_apps a ON a.id = ca.app_id
+          JOIN marketing_apps a ON a.id = ca.app_id AND a.user_id = ?
           WHERE ca.contact_id = c.id AND a.name LIKE ? ESCAPE '\\'
         ))`,
     )
-    args.push(pattern, pattern, pattern, pattern, pattern, pattern)
+    args.push(pattern, pattern, pattern, pattern, pattern, userId, pattern)
   }
 
-  return { sql: clauses.length > 0 ? clauses.join(' AND ') : '1 = 1', args }
+  return { sql: clauses.join(' AND '), args }
 }
 
 async function loadLinks(contactIds: string[]): Promise<{
@@ -216,20 +216,23 @@ async function hydrateContacts(contactRows: ContactRow[]): Promise<MarketingCont
   )
 }
 
-async function getContact(id: string): Promise<MarketingContact> {
-  const row = await firstRow<ContactRow>('SELECT * FROM marketing_contacts WHERE id = ?', [id])
+async function getContact(userId: string, id: string): Promise<MarketingContact> {
+  const row = await firstRow<ContactRow>(
+    'SELECT * FROM marketing_contacts WHERE id = ? AND user_id = ?',
+    [id, userId],
+  )
   if (!row) throw notFound()
   const [contact] = await hydrateContacts([row])
   return contact
 }
 
-async function assertAppsExist(appIds: string[]): Promise<void> {
+async function assertAppsExist(userId: string, appIds: string[]): Promise<void> {
   if (appIds.length === 0) return
   const unique = [...new Set(appIds)]
   const placeholders = unique.map(() => '?').join(', ')
   const found = await rows<{ id: string }>(
-    `SELECT id FROM marketing_apps WHERE id IN (${placeholders})`,
-    unique,
+    `SELECT id FROM marketing_apps WHERE user_id = ? AND id IN (${placeholders})`,
+    [userId, ...unique],
   )
   if (found.length !== unique.length) throw new ApiError(400, 'unknown_app')
 }
@@ -258,58 +261,74 @@ function linkStatements(
   return statements
 }
 
-export async function listMarketingApps(): Promise<MarketingApp[]> {
+export async function listMarketingApps(userId: string): Promise<MarketingApp[]> {
   const appRows = await rows<AppRow>(
-    'SELECT * FROM marketing_apps ORDER BY name COLLATE NOCASE ASC, created_at ASC',
+    'SELECT * FROM marketing_apps WHERE user_id = ? ORDER BY name COLLATE NOCASE ASC, created_at ASC',
+    [userId],
   )
   return appRows.map(toApp)
 }
 
-export async function createMarketingApp(input: MarketingAppInput): Promise<MarketingApp> {
+export async function createMarketingApp(
+  userId: string,
+  input: MarketingAppInput,
+): Promise<MarketingApp> {
   const id = randomUUID()
   const stamp = now()
   await change(
-    `INSERT INTO marketing_apps (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-    [id, input.name, stamp, stamp],
+    `INSERT INTO marketing_apps (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+    [id, userId, input.name, stamp, stamp],
   )
   return { id, name: input.name, createdAt: stamp, updatedAt: stamp }
 }
 
 export async function updateMarketingApp(
+  userId: string,
   id: string,
   patch: MarketingAppPatch,
 ): Promise<MarketingApp> {
-  if (patch.name === undefined) return getAppOrThrow(id)
+  if (patch.name === undefined) return getAppOrThrow(userId, id)
   const stamp = now()
   const affected = await change(
-    'UPDATE marketing_apps SET name = ?, updated_at = ? WHERE id = ?',
-    [patch.name, stamp, id],
+    'UPDATE marketing_apps SET name = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+    [patch.name, stamp, id, userId],
   )
   if (affected === 0) throw notFound()
-  return getAppOrThrow(id)
+  return getAppOrThrow(userId, id)
 }
 
-async function getAppOrThrow(id: string): Promise<MarketingApp> {
-  const row = await firstRow<AppRow>('SELECT * FROM marketing_apps WHERE id = ?', [id])
+async function getAppOrThrow(userId: string, id: string): Promise<MarketingApp> {
+  const row = await firstRow<AppRow>(
+    'SELECT * FROM marketing_apps WHERE id = ? AND user_id = ?',
+    [id, userId],
+  )
   if (!row) throw notFound()
   return toApp(row)
 }
 
-export async function deleteMarketingApp(id: string): Promise<void> {
-  const exists = await firstRow('SELECT 1 AS found FROM marketing_apps WHERE id = ?', [id])
+export async function deleteMarketingApp(userId: string, id: string): Promise<void> {
+  const exists = await firstRow(
+    'SELECT 1 AS found FROM marketing_apps WHERE id = ? AND user_id = ?',
+    [id, userId],
+  )
   if (!exists) throw notFound()
   await transaction([
     { sql: 'DELETE FROM marketing_contact_apps WHERE app_id = ?', args: [id] },
-    { sql: 'DELETE FROM marketing_apps WHERE id = ?', args: [id] },
+    { sql: 'DELETE FROM marketing_apps WHERE id = ? AND user_id = ?', args: [id, userId] },
   ])
 }
 
-export async function getMarketingWorkspaceState(): Promise<MarketingWorkspaceState> {
-  const [apps, stats] = await Promise.all([listMarketingApps(), getMarketingStats()])
+export async function getMarketingWorkspaceState(
+  userId: string,
+): Promise<MarketingWorkspaceState> {
+  const [apps, stats] = await Promise.all([
+    listMarketingApps(userId),
+    getMarketingStats(userId),
+  ])
   return { apps, stats }
 }
 
-export async function getMarketingStats(): Promise<MarketingStats> {
+export async function getMarketingStats(userId: string): Promise<MarketingStats> {
   const byPurpose = Object.fromEntries(MARKETING_PURPOSES.map((p) => [p, 0])) as Record<
     MarketingPurpose,
     number
@@ -326,18 +345,31 @@ export async function getMarketingStats(): Promise<MarketingStats> {
   >
 
   const [totalRow, purposeRows, receptionRows, appRows, channelRows] = await Promise.all([
-    firstRow<{ total: number }>('SELECT COUNT(*) AS total FROM marketing_contacts'),
+    firstRow<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM marketing_contacts WHERE user_id = ?',
+      [userId],
+    ),
     rows<{ purpose: MarketingPurpose; count: number }>(
-      'SELECT purpose, COUNT(*) AS count FROM marketing_contacts GROUP BY purpose',
+      'SELECT purpose, COUNT(*) AS count FROM marketing_contacts WHERE user_id = ? GROUP BY purpose',
+      [userId],
     ),
     rows<{ reception: MarketingReception | ''; count: number }>(
-      'SELECT reception, COUNT(*) AS count FROM marketing_contacts GROUP BY reception',
+      'SELECT reception, COUNT(*) AS count FROM marketing_contacts WHERE user_id = ? GROUP BY reception',
+      [userId],
     ),
     rows<{ app_id: string; count: number }>(
-      'SELECT app_id, COUNT(*) AS count FROM marketing_contact_apps GROUP BY app_id',
+      `SELECT ca.app_id, COUNT(*) AS count
+       FROM marketing_contact_apps ca
+       JOIN marketing_contacts c ON c.id = ca.contact_id AND c.user_id = ?
+       GROUP BY ca.app_id`,
+      [userId],
     ),
     rows<{ channel: MarketingChannel; count: number }>(
-      'SELECT channel, COUNT(*) AS count FROM marketing_contact_channels GROUP BY channel',
+      `SELECT ch.channel, COUNT(*) AS count
+       FROM marketing_contact_channels ch
+       JOIN marketing_contacts c ON c.id = ch.contact_id AND c.user_id = ?
+       GROUP BY ch.channel`,
+      [userId],
     ),
   ])
 
@@ -360,10 +392,11 @@ export async function getMarketingStats(): Promise<MarketingStats> {
 }
 
 export async function listMarketingContacts(
+  userId: string,
   filters: MarketingContactFilters,
   page: number,
 ): Promise<MarketingContactPage> {
-  const where = contactClauses(filters)
+  const where = contactClauses(userId, filters)
   const totalRow = await firstRow<{ total: number }>(
     `SELECT COUNT(*) AS total FROM marketing_contacts c WHERE ${where.sql}`,
     where.args,
@@ -385,18 +418,20 @@ export async function listMarketingContacts(
 }
 
 export async function createMarketingContact(
+  userId: string,
   input: MarketingContactInput,
 ): Promise<MarketingContact> {
-  await assertAppsExist(input.appIds)
+  await assertAppsExist(userId, input.appIds)
   const id = randomUUID()
   const stamp = now()
   await transaction([
     {
       sql: `INSERT INTO marketing_contacts
-        (id, purpose, phone, name, business_name, instagram, notes, reception, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, purpose, phone, name, business_name, instagram, notes, reception, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         id,
+        userId,
         input.purpose,
         input.phone,
         input.name,
@@ -410,14 +445,15 @@ export async function createMarketingContact(
     },
     ...linkStatements(id, input.appIds, input.channels),
   ])
-  return getContact(id)
+  return getContact(userId, id)
 }
 
 export async function updateMarketingContact(
+  userId: string,
   id: string,
   patch: MarketingContactPatch,
 ): Promise<MarketingContact> {
-  const existing = await getContact(id)
+  const existing = await getContact(userId, id)
   const next: MarketingContactDraft = {
     purpose: patch.purpose ?? existing.purpose,
     phone: patch.phone ?? existing.phone,
@@ -429,14 +465,14 @@ export async function updateMarketingContact(
     appIds: patch.appIds ?? existing.appIds,
     channels: patch.channels ?? existing.channels,
   }
-  await assertAppsExist(next.appIds)
+  await assertAppsExist(userId, next.appIds)
   const stamp = now()
   await transaction([
     {
       sql: `UPDATE marketing_contacts SET
         purpose = ?, phone = ?, name = ?, business_name = ?, instagram = ?,
         notes = ?, reception = ?, updated_at = ?
-        WHERE id = ?`,
+        WHERE id = ? AND user_id = ?`,
       args: [
         next.purpose,
         next.phone,
@@ -447,29 +483,34 @@ export async function updateMarketingContact(
         next.reception,
         stamp,
         id,
+        userId,
       ],
     },
     ...linkStatements(id, next.appIds, next.channels),
   ])
-  return getContact(id)
+  return getContact(userId, id)
 }
 
 /** Deletes a contact, throwing 404 when it does not exist. */
-export async function deleteMarketingContact(id: string): Promise<void> {
-  const exists = await firstRow('SELECT 1 AS found FROM marketing_contacts WHERE id = ?', [id])
+export async function deleteMarketingContact(userId: string, id: string): Promise<void> {
+  const exists = await firstRow(
+    'SELECT 1 AS found FROM marketing_contacts WHERE id = ? AND user_id = ?',
+    [id, userId],
+  )
   if (!exists) throw notFound()
   await transaction([
     { sql: 'DELETE FROM marketing_contact_apps WHERE contact_id = ?', args: [id] },
     { sql: 'DELETE FROM marketing_contact_channels WHERE contact_id = ?', args: [id] },
-    { sql: 'DELETE FROM marketing_contacts WHERE id = ?', args: [id] },
+    { sql: 'DELETE FROM marketing_contacts WHERE id = ? AND user_id = ?', args: [id, userId] },
   ])
 }
 
-export async function exportMarketingData(): Promise<MarketingExportState> {
+export async function exportMarketingData(userId: string): Promise<MarketingExportState> {
   const [apps, contactRows] = await Promise.all([
-    listMarketingApps(),
+    listMarketingApps(userId),
     rows<ContactRow>(
-      'SELECT * FROM marketing_contacts ORDER BY updated_at DESC, created_at DESC',
+      'SELECT * FROM marketing_contacts WHERE user_id = ? ORDER BY updated_at DESC, created_at DESC',
+      [userId],
     ),
   ])
   return {

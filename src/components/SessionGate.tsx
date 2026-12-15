@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, ApiError, setUnauthorizedHandler } from '../api'
+import { api, ApiError, setUnauthorizedHandler, type AuthUser } from '../api'
 import { EmptyState } from './EmptyState'
-import { LoginScreen } from './LoginScreen'
+import { AuthScreen } from './AuthScreen'
 
 type SessionStatus = 'checking' | 'anonymous' | 'authenticated' | 'error'
 
 interface SessionValue {
+  user: AuthUser | null
   logout: () => Promise<void>
 }
 
@@ -18,19 +19,25 @@ export function useSession(): SessionValue {
 }
 
 /**
- * Shows the password screen until the server confirms a session. The app's
- * children are rendered only inside a valid session, so no data is requested
- * before login. The server still checks every API request on its own.
+ * Shows the auth screen until the server confirms a user session. App children
+ * render only inside a valid session. The server still checks every API call.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SessionStatus>('checking')
+  const [user, setUser] = useState<AuthUser | null>(null)
   const [errorMessage, setErrorMessage] = useState('')
 
   const checkSession = useCallback(async () => {
     setStatus('checking')
     try {
-      const { authenticated } = await api.session.check()
-      setStatus(authenticated ? 'authenticated' : 'anonymous')
+      const result = await api.session.check()
+      if (result.authenticated && result.user) {
+        setUser(result.user)
+        setStatus('authenticated')
+      } else {
+        setUser(null)
+        setStatus('anonymous')
+      }
     } catch (error) {
       setErrorMessage(
         error instanceof ApiError && error.code === 'auth_not_configured'
@@ -45,9 +52,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
     void checkSession()
   }, [checkSession])
 
-  // A 401 from any API call means the session has ended: show the password screen again.
   useEffect(() => {
-    setUnauthorizedHandler(() => setStatus('anonymous'))
+    setUnauthorizedHandler(() => {
+      setUser(null)
+      setStatus('anonymous')
+    })
     return () => setUnauthorizedHandler(null)
   }, [])
 
@@ -55,12 +64,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
     try {
       await api.session.logout()
     } catch {
-      // Still return to the password screen. The server session expires on its own.
+      // Still return to the auth screen.
     }
+    setUser(null)
     setStatus('anonymous')
   }, [])
 
-  const value = useMemo(() => ({ logout }), [logout])
+  const value = useMemo(() => ({ user, logout }), [user, logout])
 
   if (status === 'checking') {
     return (
@@ -83,7 +93,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
 
   if (status === 'anonymous') {
-    return <LoginScreen onAuthenticated={() => setStatus('authenticated')} />
+    return (
+      <AuthScreen
+        onAuthenticated={(nextUser) => {
+          setUser(nextUser)
+          setStatus('authenticated')
+        }}
+      />
+    )
   }
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

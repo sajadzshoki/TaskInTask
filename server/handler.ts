@@ -70,16 +70,24 @@ import { ApiError } from './errors.js'
 import {
   SESSION_MAX_AGE_SECONDS,
   createSessionToken,
-  getAuthConfig,
-  getMarketingAuthConfig,
-  isValidSessionToken,
-  marketingSessionCookie,
-  passwordMatches,
-  readMarketingSessionCookie,
+  getSessionSecret,
   readSessionCookie,
+  readSessionUser,
   requestIsHttps,
   sessionCookie,
 } from './session.js'
+import {
+  authenticateUser,
+  createAndStoreOtp,
+  createUser,
+  findUserById,
+  requireNormalizedPhone,
+  requirePassword,
+  requireUserName,
+  resetPasswordWithOtp,
+  type UserRecord,
+} from './userRepository.js'
+import { sendOtpSms } from './kavenegar.js'
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
@@ -361,6 +369,7 @@ function created(data: unknown): RouteResult {
 const noContent: RouteResult = { status: 204 }
 
 async function route(
+  userId: string,
   method: string,
   parts: string[],
   body: Body,
@@ -369,67 +378,67 @@ async function route(
   const [resource, resourceId, child] = parts
 
   if (method === 'GET' && resource === 'state' && parts.length === 1) {
-    return ok(await getWorkspaceState())
+    return ok(await getWorkspaceState(userId))
   }
 
   if (method === 'GET' && resource === 'tasks' && parts.length === 1) {
     const { page, filters } = parseListQuery(query)
-    return ok(await listTasks(filters, page))
+    return ok(await listTasks(userId, filters, page))
   }
 
   if (method === 'GET' && resource === 'export' && parts.length === 1) {
-    return ok(await exportData(parseExportCategory(query)))
+    return ok(await exportData(userId, parseExportCategory(query)))
   }
 
   if (resource === 'categories' && parts.length === 1 && method === 'POST') {
-    return created(await createCategory(parseCategoryCreate(body)))
+    return created(await createCategory(userId, parseCategoryCreate(body)))
   }
   if (resource === 'categories' && resourceId === 'reorder' && parts.length === 2 && method === 'POST') {
-    return ok(await reorderCategories(parseCategoryOrder(body)))
+    return ok(await reorderCategories(userId, parseCategoryOrder(body)))
   }
   if (resource === 'categories' && parts.length === 2) {
     const categoryId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(await updateCategory(categoryId, parseCategoryPatch(body)))
+    if (method === 'PATCH') return ok(await updateCategory(userId, categoryId, parseCategoryPatch(body)))
     if (method === 'DELETE') {
-      await deleteCategory(categoryId)
+      await deleteCategory(userId, categoryId)
       return noContent
     }
   }
 
   if (resource === 'tasks' && parts.length === 1 && method === 'POST') {
-    return created(await createTask(parseTaskCreate(body)))
+    return created(await createTask(userId, parseTaskCreate(body)))
   }
   if (resource === 'tasks' && parts.length === 2) {
     const taskId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(await updateTask(taskId, parseTaskPatch(body)))
+    if (method === 'PATCH') return ok(await updateTask(userId, taskId, parseTaskPatch(body)))
     if (method === 'DELETE') {
-      await deleteTask(taskId)
+      await deleteTask(userId, taskId)
       return noContent
     }
   }
   if (resource === 'tasks' && parts.length === 3 && child === 'subtasks' && method === 'POST') {
     const taskId = id(resourceId, 'invalid_id')
-    return created(await createSubtask(taskId, parseSubtaskTitle(body.title)))
+    return created(await createSubtask(userId, taskId, parseSubtaskTitle(body.title)))
   }
   if (resource === 'tasks' && parts.length === 3 && child === 'prompts' && method === 'POST') {
     const taskId = id(resourceId, 'invalid_id')
-    return created(await createPrompt(taskId, parsePromptCreate(body)))
+    return created(await createPrompt(userId, taskId, parsePromptCreate(body)))
   }
 
   if (resource === 'prompts' && parts.length === 2) {
     const promptId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(await updatePrompt(promptId, parsePromptPatch(body)))
-    if (method === 'DELETE') return ok(await deletePrompt(promptId))
+    if (method === 'PATCH') return ok(await updatePrompt(userId, promptId, parsePromptPatch(body)))
+    if (method === 'DELETE') return ok(await deletePrompt(userId, promptId))
   }
 
   if (resource === 'subtasks' && parts.length === 2) {
     const subtaskId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(await updateSubtask(subtaskId, parseSubtaskPatch(body)))
-    if (method === 'DELETE') return ok(await deleteSubtask(subtaskId))
+    if (method === 'PATCH') return ok(await updateSubtask(userId, subtaskId, parseSubtaskPatch(body)))
+    if (method === 'DELETE') return ok(await deleteSubtask(userId, subtaskId))
   }
 
   if (resource === 'import' && parts.length === 1 && method === 'POST') {
-    await importData(parseImport(body))
+    await importData(userId, parseImport(body))
     return ok({ ok: true })
   }
 
@@ -542,6 +551,7 @@ function parseMarketingListQuery(query: URLSearchParams): {
 }
 
 async function routeMarketing(
+  userId: string,
   method: string,
   parts: string[],
   body: Body,
@@ -551,40 +561,42 @@ async function routeMarketing(
   const [, resource, resourceId] = parts
 
   if (method === 'GET' && resource === 'state' && parts.length === 2) {
-    return ok(await getMarketingWorkspaceState())
+    return ok(await getMarketingWorkspaceState(userId))
   }
 
   if (method === 'GET' && resource === 'export' && parts.length === 2) {
-    return ok(await exportMarketingData())
+    return ok(await exportMarketingData(userId))
   }
 
   if (method === 'GET' && resource === 'contacts' && parts.length === 2) {
     const { page, filters } = parseMarketingListQuery(query)
-    return ok(await listMarketingContacts(filters, page))
+    return ok(await listMarketingContacts(userId, filters, page))
   }
 
   if (resource === 'contacts' && parts.length === 2 && method === 'POST') {
-    return created(await createMarketingContact(parseMarketingContactCreate(body)))
+    return created(await createMarketingContact(userId, parseMarketingContactCreate(body)))
   }
 
   if (resource === 'contacts' && parts.length === 3) {
     const contactId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(await updateMarketingContact(contactId, parseMarketingContactPatch(body)))
+    if (method === 'PATCH') {
+      return ok(await updateMarketingContact(userId, contactId, parseMarketingContactPatch(body)))
+    }
     if (method === 'DELETE') {
-      await deleteMarketingContact(contactId)
+      await deleteMarketingContact(userId, contactId)
       return noContent
     }
   }
 
   if (resource === 'apps' && parts.length === 2 && method === 'POST') {
-    return created(await createMarketingApp({ name: parseMarketingAppName(body.name) }))
+    return created(await createMarketingApp(userId, { name: parseMarketingAppName(body.name) }))
   }
 
   if (resource === 'apps' && parts.length === 3) {
     const appId = id(resourceId, 'invalid_id')
-    if (method === 'PATCH') return ok(await updateMarketingApp(appId, parseMarketingAppPatch(body)))
+    if (method === 'PATCH') return ok(await updateMarketingApp(userId, appId, parseMarketingAppPatch(body)))
     if (method === 'DELETE') {
-      await deleteMarketingApp(appId)
+      await deleteMarketingApp(userId, appId)
       return noContent
     }
   }
@@ -626,110 +638,94 @@ function apiSegments(request: Request): string[] {
   return segments
 }
 
-// ----- Session (simple shared password) -----
+// ----- Auth -----
+
+function publicUser(user: UserRecord): { id: string; phone: string; name: string } {
+  return { id: user.id, phone: user.phone, name: user.name }
+}
+
+function authCookieHeaders(request: Request, userId: string): Record<string, string> {
+  const config = getSessionSecret()
+  const secure = requestIsHttps(request)
+  return {
+    'Set-Cookie': sessionCookie(
+      createSessionToken(config, userId),
+      SESSION_MAX_AGE_SECONDS,
+      secure,
+    ),
+  }
+}
 
 /**
- * /api/auth/session, /api/auth/login and /api/auth/logout. These are the only
- * task routes that work without a session. The password is checked here, on the
- * server, and never leaves it.
+ * /api/auth/* — registration, login, password reset, and session introspection.
+ * These routes do not require an existing session.
  */
 async function handleAuth(request: Request, segments: string[]): Promise<Response> {
   const action = segments[1]
   if (segments.length !== 2) throw new ApiError(404, 'not_found')
 
+  const config = getSessionSecret()
+
   if (action === 'session' && request.method === 'GET') {
-    const config = getAuthConfig()
-    const token = readSessionCookie(request.headers.get('cookie'))
-    return jsonResponse(200, { authenticated: isValidSessionToken(config, token, 'task') })
+    const session = readSessionUser(config, readSessionCookie(request.headers.get('cookie')))
+    if (!session) return jsonResponse(200, { authenticated: false })
+    const user = await findUserById(session.id)
+    if (!user) return jsonResponse(200, { authenticated: false })
+    return jsonResponse(200, { authenticated: true, user: publicUser(user) })
+  }
+
+  if (action === 'register' && request.method === 'POST') {
+    const body = asObject(await readJsonBody(request))
+    const phone = requireNormalizedPhone(body.phone)
+    const password = requirePassword(body.password)
+    const name = requireUserName(body.name)
+    const user = await createUser({ phone, password, name })
+    return jsonResponse(201, { user: publicUser(user) }, authCookieHeaders(request, user.id))
   }
 
   if (action === 'login' && request.method === 'POST') {
-    const config = getAuthConfig()
     const body = asObject(await readJsonBody(request))
-    const candidate = typeof body.password === 'string' ? body.password : ''
-    if (candidate === '' || !passwordMatches(config, candidate)) {
-      throw new ApiError(401, 'invalid_password')
-    }
-    const secure = requestIsHttps(request)
-    return jsonResponse(
-      200,
-      { ok: true },
-      {
-        'Set-Cookie': sessionCookie(createSessionToken(config, 'task'), SESSION_MAX_AGE_SECONDS, secure),
-      },
-    )
+    const phone = requireNormalizedPhone(body.phone)
+    const password = requirePassword(body.password)
+    const user = await authenticateUser(phone, password)
+    return jsonResponse(200, { ok: true, user: publicUser(user) }, authCookieHeaders(request, user.id))
   }
 
   if (action === 'logout' && request.method === 'POST') {
-    // The token stays valid until it expires. Clearing the cookie is what logs this browser out.
     return jsonResponse(204, undefined, {
       'Set-Cookie': sessionCookie('', 0, requestIsHttps(request)),
     })
   }
 
-  throw new ApiError(404, 'not_found')
-}
-
-/**
- * /api/marketing/auth/session|login|logout — independent from the task password.
- */
-async function handleMarketingAuth(request: Request, segments: string[]): Promise<Response> {
-  // segments: ['marketing', 'auth', action]
-  const action = segments[2]
-  if (segments.length !== 3) throw new ApiError(404, 'not_found')
-
-  if (action === 'session' && request.method === 'GET') {
-    const config = getMarketingAuthConfig()
-    const token = readMarketingSessionCookie(request.headers.get('cookie'))
-    return jsonResponse(200, { authenticated: isValidSessionToken(config, token, 'marketing') })
-  }
-
-  if (action === 'login' && request.method === 'POST') {
-    const config = getMarketingAuthConfig()
+  if (action === 'forgot' && request.method === 'POST') {
     const body = asObject(await readJsonBody(request))
-    const candidate = typeof body.password === 'string' ? body.password : ''
-    if (candidate === '' || !passwordMatches(config, candidate)) {
-      throw new ApiError(401, 'invalid_password')
-    }
-    const secure = requestIsHttps(request)
-    return jsonResponse(
-      200,
-      { ok: true },
-      {
-        'Set-Cookie': marketingSessionCookie(
-          createSessionToken(config, 'marketing'),
-          SESSION_MAX_AGE_SECONDS,
-          secure,
-        ),
-      },
-    )
+    const phone = requireNormalizedPhone(body.phone)
+    const code = await createAndStoreOtp(phone)
+    if (code !== null) await sendOtpSms(phone, code)
+    return jsonResponse(200, { ok: true })
   }
 
-  if (action === 'logout' && request.method === 'POST') {
-    return jsonResponse(204, undefined, {
-      'Set-Cookie': marketingSessionCookie('', 0, requestIsHttps(request)),
-    })
+  if (action === 'reset' && request.method === 'POST') {
+    const body = asObject(await readJsonBody(request))
+    const phone = requireNormalizedPhone(body.phone)
+    const password = requirePassword(body.password)
+    const code = typeof body.code === 'string' ? body.code.trim() : ''
+    if (code === '') throw new ApiError(400, 'invalid_otp')
+    await resetPasswordWithOtp({ phone, code, password })
+    return jsonResponse(200, { ok: true })
   }
 
   throw new ApiError(404, 'not_found')
 }
 
-/** Rejects the request unless it carries a valid task session cookie. */
-function requireSession(request: Request): void {
-  const config = getAuthConfig()
-  if (!isValidSessionToken(config, readSessionCookie(request.headers.get('cookie')), 'task')) {
-    throw new ApiError(401, 'unauthorized')
-  }
-}
-
-/** Rejects the request unless it carries a valid marketing session cookie. */
-function requireMarketingSession(request: Request): void {
-  const config = getMarketingAuthConfig()
-  if (
-    !isValidSessionToken(config, readMarketingSessionCookie(request.headers.get('cookie')), 'marketing')
-  ) {
-    throw new ApiError(401, 'unauthorized')
-  }
+/** Returns the authenticated user's id, or rejects with 401. */
+function requireUser(request: Request): string {
+  const session = readSessionUser(
+    getSessionSecret(),
+    readSessionCookie(request.headers.get('cookie')),
+  )
+  if (!session) throw new ApiError(401, 'unauthorized')
+  return session.id
 }
 
 /** Handles every request under /api. Responses are always JSON. */
@@ -737,13 +733,8 @@ export async function handleRequest(request: Request): Promise<Response> {
   try {
     const segments = apiSegments(request)
     if (segments[0] === 'auth') return await handleAuth(request, segments)
-    if (segments[0] === 'marketing' && segments[1] === 'auth') {
-      return await handleMarketingAuth(request, segments)
-    }
 
-    // Check the matching session before reading the body or touching the database.
-    if (segments[0] === 'marketing') requireMarketingSession(request)
-    else requireSession(request)
+    const userId = requireUser(request)
 
     const method = request.method
     const body =
@@ -751,8 +742,8 @@ export async function handleRequest(request: Request): Promise<Response> {
     const query = new URL(request.url).searchParams
     const result =
       segments[0] === 'marketing'
-        ? await routeMarketing(method, segments, body, query)
-        : await route(method, segments, body, query)
+        ? await routeMarketing(userId, method, segments, body, query)
+        : await route(userId, method, segments, body, query)
     return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {

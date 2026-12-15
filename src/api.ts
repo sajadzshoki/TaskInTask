@@ -19,6 +19,12 @@ import type {
 } from '../shared/marketing'
 import { dayRangeToInstants } from './dateUtils'
 
+export interface AuthUser {
+  id: string
+  phone: string
+  name: string
+}
+
 /** Thrown for any failed request; `code` is the server's machine-readable error. */
 export class ApiError extends Error {
   constructor(
@@ -30,16 +36,10 @@ export class ApiError extends Error {
 }
 
 let unauthorizedHandler: (() => void) | null = null
-let marketingUnauthorizedHandler: (() => void) | null = null
 
-/** Called when the server reports that the task session has ended. */
+/** Called when the server reports that the session has ended. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler
-}
-
-/** Called when the server reports that the marketing session has ended. */
-export function setMarketingUnauthorizedHandler(handler: (() => void) | null): void {
-  marketingUnauthorizedHandler = handler
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -68,10 +68,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
         ? data.error
         : 'request_failed'
-    if (response.status === 401 && code === 'unauthorized') {
-      if (path.startsWith('/marketing')) marketingUnauthorizedHandler?.()
-      else unauthorizedHandler?.()
-    }
+    if (response.status === 401 && code === 'unauthorized') unauthorizedHandler?.()
     throw new ApiError(response.status, code)
   }
   return data as T
@@ -81,8 +78,15 @@ const segment = (value: string) => encodeURIComponent(value)
 
 export const api = {
   session: {
-    check: () => request<{ authenticated: boolean }>('GET', '/auth/session'),
-    login: (password: string) => request<{ ok: true }>('POST', '/auth/login', { password }),
+    check: () =>
+      request<{ authenticated: boolean; user?: AuthUser }>('GET', '/auth/session'),
+    login: (input: { phone: string; password: string }) =>
+      request<{ ok: true; user: AuthUser }>('POST', '/auth/login', input),
+    register: (input: { phone: string; password: string; name: string }) =>
+      request<{ user: AuthUser }>('POST', '/auth/register', input),
+    forgot: (phone: string) => request<{ ok: true }>('POST', '/auth/forgot', { phone }),
+    reset: (input: { phone: string; code: string; password: string }) =>
+      request<{ ok: true }>('POST', '/auth/reset', input),
     logout: () => request<void>('POST', '/auth/logout'),
   },
 
@@ -134,13 +138,6 @@ export const api = {
     request<{ ok: true }>('POST', '/import', payload),
 
   marketing: {
-    session: {
-      check: () => request<{ authenticated: boolean }>('GET', '/marketing/auth/session'),
-      login: (password: string) =>
-        request<{ ok: true }>('POST', '/marketing/auth/login', { password }),
-      logout: () => request<void>('POST', '/marketing/auth/logout'),
-    },
-
     loadState: () => request<MarketingWorkspaceState>('GET', '/marketing/state'),
 
     listContacts: (filters: MarketingContactFilters, page: number) => {

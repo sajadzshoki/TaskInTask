@@ -2413,19 +2413,37 @@ textarea:focus-visible {
 
 /* ===== Marketing ===== */
 
-.login-switch {
+.login-switch-stack {
   margin: 16px 0 0;
-  text-align: center;
-  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
-.login-switch a {
+.login-text-button {
+  appearance: none;
+  border: 0;
+  background: transparent;
   color: var(--accent);
-  text-decoration: none;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
 }
 
-.login-switch a:hover {
+.login-text-button:hover {
   text-decoration: underline;
+}
+
+.login-info {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .marketing-main {

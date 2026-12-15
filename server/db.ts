@@ -1,4 +1,6 @@
 import { createClient, type Client } from '@libsql/client/web'
+import { randomUUID } from 'node:crypto'
+import { hashPassword } from './password.js'
 
 /**
  * Turso (libSQL) connection. Remote URLs talk over HTTPS, so they work in
@@ -9,8 +11,24 @@ import { createClient, type Client } from '@libsql/client/web'
  *   TURSO_AUTH_TOKEN    database token from the Turso dashboard or CLI
  */
 const SCHEMA: string[] = [
+  `CREATE TABLE IF NOT EXISTS users (
+     id            TEXT PRIMARY KEY,
+     phone         TEXT NOT NULL UNIQUE,
+     name          TEXT NOT NULL,
+     password_hash TEXT NOT NULL,
+     created_at    TEXT NOT NULL,
+     updated_at    TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS password_reset_otps (
+     phone      TEXT PRIMARY KEY,
+     code_hash  TEXT NOT NULL,
+     expires_at TEXT NOT NULL,
+     attempts   INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL
+   )`,
   `CREATE TABLE IF NOT EXISTS categories (
      id         TEXT PRIMARY KEY,
+     user_id    TEXT NOT NULL DEFAULT '',
      name       TEXT NOT NULL,
      color      TEXT NOT NULL,
      position   INTEGER NOT NULL DEFAULT 0,
@@ -19,6 +37,7 @@ const SCHEMA: string[] = [
    )`,
   `CREATE TABLE IF NOT EXISTS tasks (
      id          TEXT PRIMARY KEY,
+     user_id     TEXT NOT NULL DEFAULT '',
      title       TEXT NOT NULL,
      description TEXT NOT NULL DEFAULT '',
      priority    TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')),
@@ -53,12 +72,14 @@ const SCHEMA: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category_id)',
   `CREATE TABLE IF NOT EXISTS marketing_apps (
      id         TEXT PRIMARY KEY,
+     user_id    TEXT NOT NULL DEFAULT '',
      name       TEXT NOT NULL,
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS marketing_contacts (
      id            TEXT PRIMARY KEY,
+     user_id       TEXT NOT NULL DEFAULT '',
      purpose       TEXT NOT NULL CHECK (purpose IN ('app_promo', 'lead_hunt')),
      phone         TEXT NOT NULL DEFAULT '',
      name          TEXT NOT NULL DEFAULT '',
@@ -85,6 +106,19 @@ const SCHEMA: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_marketing_contact_apps_app ON marketing_contact_apps(app_id)',
   'CREATE INDEX IF NOT EXISTS idx_marketing_contact_channels_channel ON marketing_contact_channels(channel)',
 ]
+
+/** Indexes that need user_id — created after migrate adds the column on older DBs. */
+const USER_SCOPED_INDEXES: string[] = [
+  'CREATE INDEX IF NOT EXISTS idx_categories_user ON categories(user_id, position)',
+  'CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id, updated_at)',
+  'CREATE INDEX IF NOT EXISTS idx_marketing_apps_user ON marketing_apps(user_id, name)',
+  'CREATE INDEX IF NOT EXISTS idx_marketing_contacts_user ON marketing_contacts(user_id, updated_at)',
+]
+
+/** Existing personal data is assigned to this owner on first multi-user migration. */
+export const OWNER_PHONE = '09109069118'
+export const OWNER_NAME = 'سجاد'
+export const OWNER_PASSWORD = 'sajad@2001'
 
 const LOCAL_DB_URL = 'file:local.db'
 
@@ -123,7 +157,7 @@ export function getDb(): Client {
  */
 async function addColumnIfMissing(
   db: Client,
-  table: 'categories' | 'prompts' | 'tasks',
+  table: string,
   column: string,
   definition: string,
 ): Promise<boolean> {
@@ -139,6 +173,32 @@ async function addColumnIfMissing(
   }
 }
 
+async function ensureOwnerUser(db: Client): Promise<string> {
+  const existing = await db.execute({
+    sql: 'SELECT id FROM users WHERE phone = ? LIMIT 1',
+    args: [OWNER_PHONE],
+  })
+  const found = existing.rows[0] as { id?: string } | undefined
+  if (found?.id) return String(found.id)
+
+  const id = randomUUID()
+  const stamp = new Date().toISOString()
+  const passwordHash = await hashPassword(OWNER_PASSWORD)
+  await db.execute({
+    sql: `INSERT INTO users (id, phone, name, password_hash, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    args: [id, OWNER_PHONE, OWNER_NAME, passwordHash, stamp, stamp],
+  })
+  return id
+}
+
+async function backfillUserId(db: Client, table: string, ownerId: string): Promise<void> {
+  await db.execute({
+    sql: `UPDATE ${table} SET user_id = ? WHERE user_id IS NULL OR user_id = ''`,
+    args: [ownerId],
+  })
+}
+
 async function migrate(db: Client): Promise<void> {
   // Existing categories get position 0 and keep their creation order until they are first reordered.
   await addColumnIfMissing(db, 'categories', 'position', 'INTEGER NOT NULL DEFAULT 0')
@@ -147,6 +207,19 @@ async function migrate(db: Client): Promise<void> {
   await addColumnIfMissing(db, 'tasks', 'favorite', 'INTEGER NOT NULL DEFAULT 0')
   // Tasks that predate scheduled_at use their creation time. Runs every time; it is a no-op once filled.
   await db.execute("UPDATE tasks SET scheduled_at = created_at WHERE scheduled_at = ''")
+
+  await addColumnIfMissing(db, 'categories', 'user_id', "TEXT NOT NULL DEFAULT ''")
+  await addColumnIfMissing(db, 'tasks', 'user_id', "TEXT NOT NULL DEFAULT ''")
+  await addColumnIfMissing(db, 'marketing_apps', 'user_id', "TEXT NOT NULL DEFAULT ''")
+  await addColumnIfMissing(db, 'marketing_contacts', 'user_id', "TEXT NOT NULL DEFAULT ''")
+
+  const ownerId = await ensureOwnerUser(db)
+  await backfillUserId(db, 'categories', ownerId)
+  await backfillUserId(db, 'tasks', ownerId)
+  await backfillUserId(db, 'marketing_apps', ownerId)
+  await backfillUserId(db, 'marketing_contacts', ownerId)
+
+  await db.batch(USER_SCOPED_INDEXES, 'write')
 }
 
 /**

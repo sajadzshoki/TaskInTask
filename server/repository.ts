@@ -175,12 +175,17 @@ function notFound(): ApiError {
   return new ApiError(404, 'not_found')
 }
 
-async function categoryExists(categoryId: string): Promise<boolean> {
-  return (await firstRow('SELECT 1 AS found FROM categories WHERE id = ?', [categoryId])) !== undefined
+async function categoryExists(userId: string, categoryId: string): Promise<boolean> {
+  return (
+    (await firstRow('SELECT 1 AS found FROM categories WHERE id = ? AND user_id = ?', [
+      categoryId,
+      userId,
+    ])) !== undefined
+  )
 }
 
-async function assertCategoryExists(categoryId: string | null): Promise<void> {
-  if (categoryId !== null && !(await categoryExists(categoryId))) {
+async function assertCategoryExists(userId: string, categoryId: string | null): Promise<void> {
+  if (categoryId !== null && !(await categoryExists(userId, categoryId))) {
     throw new ApiError(400, 'unknown_category')
   }
 }
@@ -193,15 +198,17 @@ function updateStatement(
   table: 'categories' | 'tasks' | 'subtasks' | 'prompts',
   id: string,
   changes: Record<string, string | number | null | undefined>,
+  userId?: string,
 ): SqlStatement | null {
   const entries = Object.entries(changes).filter(
     (entry): entry is [string, string | number | null] => entry[1] !== undefined,
   )
   if (entries.length === 0) return null
   const assignments = entries.map(([column]) => `${column} = ?`).join(', ')
+  const scoped = userId !== undefined && (table === 'categories' || table === 'tasks')
   return {
-    sql: `UPDATE ${table} SET ${assignments} WHERE id = ?`,
-    args: [...entries.map(([, value]) => value), id],
+    sql: `UPDATE ${table} SET ${assignments} WHERE id = ?${scoped ? ' AND user_id = ?' : ''}`,
+    args: [...entries.map(([, value]) => value), id, ...(scoped ? [userId] : [])],
   }
 }
 
@@ -218,9 +225,9 @@ function escapeLike(value: string): string {
 }
 
 /** Builds the WHERE condition for the task filters. Dates compare as ISO instants. */
-function taskClauses(filters: TaskFilters): Clause {
-  const clauses: string[] = []
-  const args: InValue[] = []
+function taskClauses(userId: string, filters: TaskFilters): Clause {
+  const clauses: string[] = ['user_id = ?']
+  const args: InValue[] = [userId]
   if (filters.categoryId !== null) {
     clauses.push('category_id = ?')
     args.push(filters.categoryId)
@@ -245,7 +252,7 @@ function taskClauses(filters: TaskFilters): Clause {
     )
     args.push(pattern, pattern, pattern)
   }
-  return { sql: clauses.length > 0 ? clauses.join(' AND ') : '1 = 1', args }
+  return { sql: clauses.join(' AND '), args }
 }
 
 /**
@@ -297,9 +304,13 @@ function idsClause(column: string, ids: string[]): Clause {
 }
 
 /** One page of tasks, favourites first, then most recently updated. */
-export async function listTasks(filters: TaskFilters, page: number): Promise<TaskPage> {
+export async function listTasks(
+  userId: string,
+  filters: TaskFilters,
+  page: number,
+): Promise<TaskPage> {
   const db = await database()
-  const clause = taskClauses(filters)
+  const clause = taskClauses(userId, filters)
   const [countResult, rowResult] = await db.batch(
     [
       { sql: `SELECT COUNT(*) AS total FROM tasks WHERE ${clause.sql}`, args: clause.args },
@@ -318,22 +329,28 @@ export async function listTasks(filters: TaskFilters, page: number): Promise<Tas
   return { items, total: Number(countResult.rows[0]?.total ?? 0), page }
 }
 
-async function fetchTask(taskId: string): Promise<Task | undefined> {
+async function fetchTask(userId: string, taskId: string): Promise<Task | undefined> {
   const db = await database()
-  const result = await db.execute({ sql: 'SELECT * FROM tasks WHERE id = ?', args: [taskId] })
+  const result = await db.execute({
+    sql: 'SELECT * FROM tasks WHERE id = ? AND user_id = ?',
+    args: [taskId, userId],
+  })
   const taskRows = result.rows as unknown as TaskRow[]
   return (await hydrateTasks(taskRows, idsClause('task_id', taskRows.map((row) => row.id))))[0]
 }
 
-async function getTaskOrThrow(taskId: string): Promise<Task> {
-  const task = await fetchTask(taskId)
+async function getTaskOrThrow(userId: string, taskId: string): Promise<Task> {
+  const task = await fetchTask(userId, taskId)
   if (!task) throw notFound()
   return task
 }
 
 /** Sets a task's updated_at. Used as a statement inside a transaction. */
-function touchStatement(taskId: string): SqlStatement {
-  return { sql: 'UPDATE tasks SET updated_at = ? WHERE id = ?', args: [now(), taskId] }
+function touchStatement(userId: string, taskId: string): SqlStatement {
+  return {
+    sql: 'UPDATE tasks SET updated_at = ? WHERE id = ? AND user_id = ?',
+    args: [now(), taskId, userId],
+  }
 }
 
 async function parentTaskId(table: 'subtasks' | 'prompts', id: string): Promise<string> {
@@ -342,22 +359,25 @@ async function parentTaskId(table: 'subtasks' | 'prompts', id: string): Promise<
   return row.task_id
 }
 
-async function listCategories(): Promise<Category[]> {
+async function listCategories(userId: string): Promise<Category[]> {
   const result = await rows<CategoryRow>(
-    'SELECT * FROM categories ORDER BY position ASC, created_at ASC, rowid ASC',
+    'SELECT * FROM categories WHERE user_id = ? ORDER BY position ASC, created_at ASC, rowid ASC',
+    [userId],
   )
   return result.map(toCategory)
 }
 
 /** Categories and counts across all tasks. The task list itself is loaded page by page. */
-export async function getWorkspaceState(): Promise<WorkspaceState> {
+export async function getWorkspaceState(userId: string): Promise<WorkspaceState> {
   const db = await database()
-  const result = await db.execute(
-    `SELECT t.status AS status, t.category_id AS category_id,
+  const result = await db.execute({
+    sql: `SELECT t.status AS status, t.category_id AS category_id,
             (SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id) AS sub_total,
             (SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id AND s.completed = 1) AS sub_done
-     FROM tasks t`,
-  )
+     FROM tasks t
+     WHERE t.user_id = ?`,
+    args: [userId],
+  })
 
   const byStatus = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<
     TaskStatus,
@@ -397,20 +417,26 @@ export async function getWorkspaceState(): Promise<WorkspaceState> {
       percent: total === 0 ? 0 : Math.round((completed / total) * 100),
     },
   }
-  return { categories: await listCategories(), stats }
+  return { categories: await listCategories(userId), stats }
 }
 
 /**
  * Full records for export: all categories and tasks, or only one category
  * and its tasks. Same shape as the import file, so it can be imported again.
  */
-export async function exportData(categoryId: string | null): Promise<AppState> {
-  if (categoryId !== null && !(await categoryExists(categoryId))) throw notFound()
-  const allCategories = await listCategories()
+export async function exportData(userId: string, categoryId: string | null): Promise<AppState> {
+  if (categoryId !== null && !(await categoryExists(userId, categoryId))) throw notFound()
+  const allCategories = await listCategories(userId)
   const categories =
     categoryId === null ? allCategories : allCategories.filter((item) => item.id === categoryId)
 
-  const clause = taskClauses({ categoryId, status: null, from: '', before: '', query: '' })
+  const clause = taskClauses(userId, {
+    categoryId,
+    status: null,
+    from: '',
+    before: '',
+    query: '',
+  })
   const db = await database()
   const result = await db.execute({
     sql: `SELECT * FROM tasks WHERE ${clause.sql} ORDER BY created_at ASC, rowid ASC`,
@@ -425,7 +451,7 @@ export async function exportData(categoryId: string | null): Promise<AppState> {
 
 // ----- Categories -----
 
-export async function createCategory(input: CategoryInput): Promise<Category> {
+export async function createCategory(userId: string, input: CategoryInput): Promise<Category> {
   const timestamp = now()
   const category: Category = {
     id: randomUUID(),
@@ -436,51 +462,72 @@ export async function createCategory(input: CategoryInput): Promise<Category> {
   }
   // New categories go to the end of the saved order.
   await change(
-    `INSERT INTO categories (id, name, color, position, created_at, updated_at)
-     VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories), ?, ?)`,
-    [category.id, category.name, category.color, timestamp, timestamp],
+    `INSERT INTO categories (id, user_id, name, color, position, created_at, updated_at)
+     VALUES (?, ?, ?, ?,
+       (SELECT COALESCE(MAX(position), 0) + 1 FROM categories WHERE user_id = ?), ?, ?)`,
+    [category.id, userId, category.name, category.color, userId, timestamp, timestamp],
   )
   return category
 }
 
 /** Saves the order of the categories. `ids` lists every category in the new order. */
-export async function reorderCategories(ids: string[]): Promise<Category[]> {
+export async function reorderCategories(userId: string, ids: string[]): Promise<Category[]> {
   if (ids.length > 0) {
+    const owned = await rows<{ id: string }>(
+      `SELECT id FROM categories WHERE user_id = ? AND id IN (${ids.map(() => '?').join(', ')})`,
+      [userId, ...ids],
+    )
+    if (owned.length !== ids.length) throw notFound()
     await transaction(
       ids.map((id, index) => ({
-        sql: 'UPDATE categories SET position = ? WHERE id = ?',
-        args: [index + 1, id],
+        sql: 'UPDATE categories SET position = ? WHERE id = ? AND user_id = ?',
+        args: [index + 1, id, userId],
       })),
     )
   }
-  return listCategories()
+  return listCategories(userId)
 }
 
-export async function updateCategory(id: string, patch: CategoryPatch): Promise<Category> {
-  const statement = updateStatement('categories', id, {
-    name: patch.name,
-    color: patch.color,
-    updated_at: now(),
-  })
+export async function updateCategory(
+  userId: string,
+  id: string,
+  patch: CategoryPatch,
+): Promise<Category> {
+  const statement = updateStatement(
+    'categories',
+    id,
+    {
+      name: patch.name,
+      color: patch.color,
+      updated_at: now(),
+    },
+    userId,
+  )
   if (statement && (await change(statement.sql, statement.args)) === 0) throw notFound()
-  const row = await firstRow<CategoryRow>('SELECT * FROM categories WHERE id = ?', [id])
+  const row = await firstRow<CategoryRow>(
+    'SELECT * FROM categories WHERE id = ? AND user_id = ?',
+    [id, userId],
+  )
   if (!row) throw notFound()
   return toCategory(row)
 }
 
 /** Deleting a category keeps its tasks: they become uncategorised. */
-export async function deleteCategory(id: string): Promise<void> {
-  if (!(await categoryExists(id))) throw notFound()
+export async function deleteCategory(userId: string, id: string): Promise<void> {
+  if (!(await categoryExists(userId, id))) throw notFound()
   await transaction([
-    { sql: 'UPDATE tasks SET category_id = NULL WHERE category_id = ?', args: [id] },
-    { sql: 'DELETE FROM categories WHERE id = ?', args: [id] },
+    {
+      sql: 'UPDATE tasks SET category_id = NULL WHERE category_id = ? AND user_id = ?',
+      args: [id, userId],
+    },
+    { sql: 'DELETE FROM categories WHERE id = ? AND user_id = ?', args: [id, userId] },
   ])
 }
 
 // ----- Tasks -----
 
-export async function createTask(input: TaskInput): Promise<Task> {
-  await assertCategoryExists(input.categoryId)
+export async function createTask(userId: string, input: TaskInput): Promise<Task> {
+  await assertCategoryExists(userId, input.categoryId)
   const timestamp = now()
   const task: Task = {
     id: randomUUID(),
@@ -497,10 +544,11 @@ export async function createTask(input: TaskInput): Promise<Task> {
     prompts: [],
   }
   await change(
-    `INSERT INTO tasks (id, title, description, priority, status, category_id, scheduled_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (id, user_id, title, description, priority, status, category_id, scheduled_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
+      userId,
       task.title,
       task.description,
       task.priority,
@@ -514,36 +562,42 @@ export async function createTask(input: TaskInput): Promise<Task> {
   return task
 }
 
-export async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
-  if (patch.categoryId !== undefined) await assertCategoryExists(patch.categoryId)
-  const statement = updateStatement('tasks', id, {
-    title: patch.title,
-    description: patch.description,
-    priority: patch.priority,
-    status: patch.status,
-    category_id: patch.categoryId,
-    scheduled_at: patch.scheduledAt,
-    favorite: patch.favorite === undefined ? undefined : patch.favorite ? 1 : 0,
-    updated_at: now(),
-  })
+export async function updateTask(userId: string, id: string, patch: TaskPatch): Promise<Task> {
+  if (patch.categoryId !== undefined) await assertCategoryExists(userId, patch.categoryId)
+  const statement = updateStatement(
+    'tasks',
+    id,
+    {
+      title: patch.title,
+      description: patch.description,
+      priority: patch.priority,
+      status: patch.status,
+      category_id: patch.categoryId,
+      scheduled_at: patch.scheduledAt,
+      favorite: patch.favorite === undefined ? undefined : patch.favorite ? 1 : 0,
+      updated_at: now(),
+    },
+    userId,
+  )
   if (statement && (await change(statement.sql, statement.args)) === 0) throw notFound()
-  return getTaskOrThrow(id)
+  return getTaskOrThrow(userId, id)
 }
 
 /** Deletes the task with its subtasks and prompts. */
-export async function deleteTask(id: string): Promise<void> {
+export async function deleteTask(userId: string, id: string): Promise<void> {
+  if (!(await fetchTask(userId, id))) throw notFound()
   const [, , deleted] = await transaction([
     { sql: 'DELETE FROM prompts WHERE task_id = ?', args: [id] },
     { sql: 'DELETE FROM subtasks WHERE task_id = ?', args: [id] },
-    { sql: 'DELETE FROM tasks WHERE id = ?', args: [id] },
+    { sql: 'DELETE FROM tasks WHERE id = ? AND user_id = ?', args: [id, userId] },
   ])
   if (deleted.rowsAffected === 0) throw notFound()
 }
 
 // ----- Subtasks -----
 
-export async function createSubtask(taskId: string, title: string): Promise<Task> {
-  if (!(await firstRow('SELECT 1 AS found FROM tasks WHERE id = ?', [taskId]))) throw notFound()
+export async function createSubtask(userId: string, taskId: string, title: string): Promise<Task> {
+  await getTaskOrThrow(userId, taskId)
   await transaction([
     {
       sql: `INSERT INTO subtasks (id, task_id, title, completed, position, created_at)
@@ -551,35 +605,45 @@ export async function createSubtask(taskId: string, title: string): Promise<Task
               (SELECT COALESCE(MAX(position), 0) + 1 FROM subtasks WHERE task_id = ?), ?)`,
       args: [randomUUID(), taskId, title, taskId, now()],
     },
-    touchStatement(taskId),
+    touchStatement(userId, taskId),
   ])
-  return getTaskOrThrow(taskId)
+  return getTaskOrThrow(userId, taskId)
 }
 
 /** Returns the parent task so the client can refresh it in one step. */
-export async function updateSubtask(id: string, patch: SubtaskPatch): Promise<Task> {
+export async function updateSubtask(
+  userId: string,
+  id: string,
+  patch: SubtaskPatch,
+): Promise<Task> {
   const taskId = await parentTaskId('subtasks', id)
+  await getTaskOrThrow(userId, taskId)
   const statement = updateStatement('subtasks', id, {
     title: patch.title,
     completed: patch.completed === undefined ? undefined : patch.completed ? 1 : 0,
   })
-  await transaction([...(statement ? [statement] : []), touchStatement(taskId)])
-  return getTaskOrThrow(taskId)
+  await transaction([...(statement ? [statement] : []), touchStatement(userId, taskId)])
+  return getTaskOrThrow(userId, taskId)
 }
 
-export async function deleteSubtask(id: string): Promise<Task> {
+export async function deleteSubtask(userId: string, id: string): Promise<Task> {
   const taskId = await parentTaskId('subtasks', id)
+  await getTaskOrThrow(userId, taskId)
   await transaction([
     { sql: 'DELETE FROM subtasks WHERE id = ?', args: [id] },
-    touchStatement(taskId),
+    touchStatement(userId, taskId),
   ])
-  return getTaskOrThrow(taskId)
+  return getTaskOrThrow(userId, taskId)
 }
 
 // ----- Prompts -----
 
-export async function createPrompt(taskId: string, input: PromptInput): Promise<Task> {
-  if (!(await firstRow('SELECT 1 AS found FROM tasks WHERE id = ?', [taskId]))) throw notFound()
+export async function createPrompt(
+  userId: string,
+  taskId: string,
+  input: PromptInput,
+): Promise<Task> {
+  await getTaskOrThrow(userId, taskId)
   const timestamp = now()
   await transaction([
     {
@@ -588,30 +652,36 @@ export async function createPrompt(taskId: string, input: PromptInput): Promise<
               (SELECT COALESCE(MAX(position), 0) + 1 FROM prompts WHERE task_id = ?), ?, ?)`,
       args: [randomUUID(), taskId, input.title, input.content, taskId, timestamp, timestamp],
     },
-    touchStatement(taskId),
+    touchStatement(userId, taskId),
   ])
-  return getTaskOrThrow(taskId)
+  return getTaskOrThrow(userId, taskId)
 }
 
-export async function updatePrompt(id: string, patch: PromptPatch): Promise<Task> {
+export async function updatePrompt(
+  userId: string,
+  id: string,
+  patch: PromptPatch,
+): Promise<Task> {
   const taskId = await parentTaskId('prompts', id)
+  await getTaskOrThrow(userId, taskId)
   const statement = updateStatement('prompts', id, {
     title: patch.title,
     content: patch.content,
     executed: patch.executed === undefined ? undefined : patch.executed ? 1 : 0,
     updated_at: now(),
   })
-  await transaction([...(statement ? [statement] : []), touchStatement(taskId)])
-  return getTaskOrThrow(taskId)
+  await transaction([...(statement ? [statement] : []), touchStatement(userId, taskId)])
+  return getTaskOrThrow(userId, taskId)
 }
 
-export async function deletePrompt(id: string): Promise<Task> {
+export async function deletePrompt(userId: string, id: string): Promise<Task> {
   const taskId = await parentTaskId('prompts', id)
+  await getTaskOrThrow(userId, taskId)
   await transaction([
     { sql: 'DELETE FROM prompts WHERE id = ?', args: [id] },
-    touchStatement(taskId),
+    touchStatement(userId, taskId),
   ])
-  return getTaskOrThrow(taskId)
+  return getTaskOrThrow(userId, taskId)
 }
 
 // ----- Import -----
@@ -620,27 +690,37 @@ export async function deletePrompt(id: string): Promise<Task> {
  * Merges records into the database in one transaction. Existing rows are kept
  * untouched (INSERT OR IGNORE), so importing the same data twice is harmless.
  */
-export async function importData(payload: ImportPayload): Promise<void> {
+export async function importData(userId: string, payload: ImportPayload): Promise<void> {
   const knownCategories = new Set(
-    (await rows<{ id: string }>('SELECT id FROM categories')).map((row) => row.id),
+    (await rows<{ id: string }>('SELECT id FROM categories WHERE user_id = ?', [userId])).map(
+      (row) => row.id,
+    ),
   )
   for (const category of payload.categories) knownCategories.add(category.id)
 
   const statements: InStatement[] = []
   for (const category of payload.categories) {
     statements.push({
-      sql: 'INSERT OR IGNORE INTO categories (id, name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-      args: [category.id, category.name, category.color, category.createdAt, category.updatedAt],
+      sql: 'INSERT OR IGNORE INTO categories (id, user_id, name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      args: [
+        category.id,
+        userId,
+        category.name,
+        category.color,
+        category.createdAt,
+        category.updatedAt,
+      ],
     })
   }
   for (const task of payload.tasks) {
     const categoryId =
       task.categoryId !== null && knownCategories.has(task.categoryId) ? task.categoryId : null
     statements.push({
-      sql: `INSERT OR IGNORE INTO tasks (id, title, description, priority, status, category_id, scheduled_at, favorite, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      sql: `INSERT OR IGNORE INTO tasks (id, user_id, title, description, priority, status, category_id, scheduled_at, favorite, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         task.id,
+        userId,
         task.title,
         task.description,
         task.priority,
