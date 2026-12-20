@@ -9,16 +9,16 @@ interface ExpandControlsProps {
   onCollapseAll: () => void
 }
 
-/** Two separate buttons: open every visible task, or close every visible task. */
+/** Segmented control: open every visible task, or close every visible task. */
 export function ExpandControls({ count, openCount, onExpandAll, onCollapseAll }: ExpandControlsProps) {
   const allOpen = count > 0 && openCount === count
   const noneOpen = openCount === 0
 
   return (
-    <div className="expand-controls">
+    <div className="expand-controls" role="group" aria-label="باز و بسته کردن تسک‌ها">
       <button
         type="button"
-        className="button button-secondary button-small expand-control"
+        className="expand-control"
         onClick={onExpandAll}
         disabled={count === 0 || allOpen}
       >
@@ -27,7 +27,7 @@ export function ExpandControls({ count, openCount, onExpandAll, onCollapseAll }:
       </button>
       <button
         type="button"
-        className="button button-secondary button-small expand-control"
+        className="expand-control"
         onClick={onCollapseAll}
         disabled={count === 0 || noneOpen}
       >

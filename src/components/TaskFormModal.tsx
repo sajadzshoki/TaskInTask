@@ -141,20 +141,26 @@ export function TaskFormModal({
               </select>
             </label>
 
-            <label className="field">
-              <span className="field-label">وضعیت</span>
-              <select
-                className="field-select"
-                value={status}
-                onChange={(event) => setStatus(event.target.value as TaskStatus)}
-              >
+            <div className="field">
+              <span className="field-label" id="task-status-label">
+                وضعیت
+              </span>
+              <div className="status-options" role="radiogroup" aria-labelledby="task-status-label">
                 {TASK_STATUSES.map((value) => (
-                  <option key={value} value={value}>
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={status === value}
+                    className={`status-option status-${value}${status === value ? ' is-active' : ''}`}
+                    onClick={() => setStatus(value)}
+                  >
+                    <span className="status-dot" aria-hidden="true" />
                     {STATUS_LABELS[value]}
-                  </option>
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            </div>
 
             <div className="field">
               <span className="field-label">اولویت</span>

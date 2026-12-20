@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DownloadIcon } from './icons'
+import { ChevronDownIcon, DownloadIcon } from './icons'
 import type { ExportFormat } from './ExportMenu'
 
 interface MarketingExportMenuProps {
@@ -36,7 +36,7 @@ export function MarketingExportMenu({ busy, onExport }: MarketingExportMenuProps
     <div className="export-menu" ref={rootRef}>
       <button
         type="button"
-        className="button button-secondary button-small"
+        className="export-menu-trigger"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         disabled={busy}
@@ -44,6 +44,7 @@ export function MarketingExportMenu({ busy, onExport }: MarketingExportMenuProps
       >
         <DownloadIcon size={14} />
         <span>{busy ? 'در حال آماده‌سازی…' : 'خروجی'}</span>
+        <ChevronDownIcon size={14} />
       </button>
       {open && (
         <div className="export-menu-popover">

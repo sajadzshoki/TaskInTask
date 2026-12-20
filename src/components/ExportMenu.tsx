@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DownloadIcon } from './icons'
+import { ChevronDownIcon, DownloadIcon } from './icons'
 
 export type ExportFormat = 'json' | 'xlsx'
 
@@ -43,7 +43,7 @@ export function ExportMenu({ scopeName, busy, onExport }: ExportMenuProps) {
     <div className="export-menu" ref={rootRef}>
       <button
         type="button"
-        className="button button-secondary button-small"
+        className="export-menu-trigger"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         disabled={busy}
@@ -51,6 +51,7 @@ export function ExportMenu({ scopeName, busy, onExport }: ExportMenuProps) {
       >
         <DownloadIcon size={14} />
         <span>{busy ? 'در حال آماده‌سازی…' : `خروجی ${scopeName === null ? 'همه' : `«${scopeName}»`}`}</span>
+        <ChevronDownIcon size={14} />
       </button>
       {open && (
         <div className="export-menu-popover">

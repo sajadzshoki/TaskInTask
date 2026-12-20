@@ -1402,28 +1402,58 @@ textarea:focus-visible {
 
 /* ===== Status ===== */
 
-.status-control {
+.status-control,
+.status-menu-item,
+.status-filter-trigger,
+.status-option {
   --status-color: var(--status-not-started);
+}
+
+.status-prompt_provided {
+  --status-color: var(--status-prompt-provided);
+}
+
+.status-completed {
+  --status-color: var(--status-completed);
+}
+
+.status-backlog {
+  --status-color: var(--status-backlog);
+}
+
+.status-all {
+  --status-color: var(--accent);
+}
+
+.status-control {
   position: relative;
   display: inline-flex;
   max-width: 100%;
   flex-shrink: 0;
 }
 
-.status-control.status-prompt_provided {
-  --status-color: var(--status-prompt-provided);
+.status-control.is-open {
+  z-index: 15;
 }
 
-.status-control.status-completed {
-  --status-color: var(--status-completed);
+.task-item:has(.status-control.is-open) {
+  position: relative;
+  z-index: 6;
 }
 
-.status-control.status-backlog {
-  --status-color: var(--status-backlog);
+.status-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--status-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-color) 18%, transparent);
 }
 
 .status-select {
-  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   max-width: 100%;
   font: inherit;
   font-size: 12.5px;
@@ -1433,15 +1463,25 @@ textarea:focus-visible {
   background: color-mix(in srgb, var(--status-color) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--status-color) 40%, transparent);
   border-radius: 999px;
-  padding-block: 3px;
-  padding-inline: 10px 26px;
+  padding: 4px 9px 4px 10px;
   cursor: pointer;
   outline: none;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
 }
 
-.status-select option {
-  background: var(--surface);
-  color: var(--text);
+.status-select:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-color) 20%, transparent);
+}
+
+.status-select svg {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.status-control.is-open .status-select svg {
+  transform: rotate(180deg);
 }
 
 .status-select:focus-visible {
@@ -1458,18 +1498,174 @@ textarea:focus-visible {
   opacity: 0.75;
 }
 
-/* Chevron drawn with logical borders so it sits at the end of the control. */
-.status-control::after {
-  content: '';
+.status-menu {
   position: absolute;
-  inset-inline-end: 11px;
-  top: 50%;
-  width: 5px;
-  height: 5px;
-  border-inline-end: 1.5px solid var(--status-color);
-  border-block-end: 1.5px solid var(--status-color);
-  transform: translateY(-70%) rotate(45deg);
-  pointer-events: none;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 176px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+}
+
+.status-menu.is-upward {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.status-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.status-menu-item:hover,
+.status-menu-item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.status-menu-item.is-selected {
+  color: var(--status-color);
+  background: color-mix(in srgb, var(--status-color) 12%, transparent);
+  font-weight: 600;
+}
+
+.status-menu-label {
+  flex: 1;
+}
+
+.status-menu-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-menu-item.is-selected .status-menu-count {
+  background: color-mix(in srgb, var(--status-color) 16%, transparent);
+  color: var(--status-color);
+}
+
+.status-filter {
+  position: relative;
+}
+
+.status-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 200px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.status-filter-trigger:hover {
+  background: var(--surface-hover);
+}
+
+.status-filter-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+.status-filter-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.status-filter-trigger svg {
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.status-filter-trigger[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.status-filter-menu {
+  min-width: 100%;
+}
+
+.status-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.status-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.status-option:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.status-option:focus-visible {
+  outline: 2px solid var(--status-color);
+  outline-offset: 2px;
+}
+
+.status-option.is-active {
+  border-color: var(--status-color);
+  color: var(--status-color);
+  background: color-mix(in srgb, var(--status-color) 12%, transparent);
+}
+
+@media (max-width: 480px) {
+  .status-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .field-select {
@@ -1886,15 +2082,46 @@ textarea:focus-visible {
 
 .expand-controls {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 2px;
   margin-inline-start: auto;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-hover) 80%, var(--surface));
+  box-shadow: inset 0 1px 1px rgba(16, 24, 40, 0.04);
 }
 
 .expand-control {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.expand-control:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.expand-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .expand-control:disabled {
@@ -2354,6 +2581,56 @@ textarea:focus-visible {
   position: relative;
 }
 
+.export-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.export-menu-trigger:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.export-menu-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.export-menu-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.export-menu-trigger:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.export-menu-trigger svg:last-child {
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.export-menu-trigger[aria-expanded='true'] svg:last-child {
+  color: var(--accent);
+  transform: rotate(180deg);
+}
+
 .export-menu-popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -2362,7 +2639,7 @@ textarea:focus-visible {
   min-width: 240px;
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 }
