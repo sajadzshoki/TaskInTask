@@ -23,9 +23,8 @@
   --low: #64748b;
   --status-not-started: #64748b;
   --status-prompt-provided: #2563eb;
-  --status-prompt-not-provided: #c2410c;
   --status-completed: #15803d;
-  --status-tested: #7c3aed;
+  --status-backlog: #7c3aed;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
   --radius: 10px;
 }
@@ -47,9 +46,8 @@
   --low: #bcc5d2;
   --status-not-started: #bcc5d2;
   --status-prompt-provided: #a3cbfc;
-  --status-prompt-not-provided: #fcb479;
   --status-completed: #7ce7a3;
-  --status-tested: #e6cffe;
+  --status-backlog: #e6cffe;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
@@ -1416,16 +1414,12 @@ textarea:focus-visible {
   --status-color: var(--status-prompt-provided);
 }
 
-.status-control.status-prompt_not_provided {
-  --status-color: var(--status-prompt-not-provided);
-}
-
 .status-control.status-completed {
   --status-color: var(--status-completed);
 }
 
-.status-control.status-tested {
-  --status-color: var(--status-tested);
+.status-control.status-backlog {
+  --status-color: var(--status-backlog);
 }
 
 .status-select {

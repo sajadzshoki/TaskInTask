@@ -5,15 +5,15 @@ export type Priority = (typeof PRIORITIES)[number]
 
 export const TASK_STATUSES = [
   'not_started',
+  // Stored key kept from the former "پرامپت ارائه شده" status, now shown as "در حال انجام".
   'prompt_provided',
-  'prompt_not_provided',
   'completed',
-  'tested',
+  'backlog',
 ] as const
 export type TaskStatus = (typeof TASK_STATUSES)[number]
 
 /** Statuses that count as finished work when calculating progress. */
-export const DONE_STATUSES: readonly TaskStatus[] = ['completed', 'tested']
+export const DONE_STATUSES: readonly TaskStatus[] = ['completed']
 
 export const MAX_TITLE_LENGTH = 200
 export const MAX_DESCRIPTION_LENGTH = 2000

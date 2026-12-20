@@ -3,10 +3,9 @@ import type { MarketingChannel, MarketingPurpose, MarketingReception } from '../
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   not_started: 'شروع نشده',
-  prompt_provided: 'پرامپت ارائه شده',
-  prompt_not_provided: 'پرامپت ارائه نشده',
+  prompt_provided: 'در حال انجام',
   completed: 'تکمیل شده',
-  tested: 'تست شده',
+  backlog: 'بک لاگ',
 }
 
 export const PRIORITY_LABELS: Record<Priority, string> = {

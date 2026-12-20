@@ -26,9 +26,8 @@ import { PlusIcon, XIcon } from './components/icons'
 const NO_STATUS_COUNTS: Record<TaskStatus, number> = {
   not_started: 0,
   prompt_provided: 0,
-  prompt_not_provided: 0,
   completed: 0,
-  tested: 0,
+  backlog: 0,
 }
 const EXPORT_ERROR_MESSAGE = 'خروجی ساخته نشد. اتصال را بررسی کن و دوباره تلاش کن.'
 const NO_PROGRESS = { completed: 0, total: 0, percent: 0 }
@@ -54,7 +53,7 @@ export default function App() {
   } = workspace
 
   const [searchText, setSearchText] = useState('')
-  /** Default: hide completed/tested. Toggling only filters local data — no refetch. */
+  /** Default: hide completed tasks. Toggling only filters local data — no refetch. */
   const [completionView, setCompletionView] = useState<CompletionView>('incomplete')
   /** Open task cards. Kept here so "expand all" can open or close every visible card. */
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -206,7 +205,7 @@ export default function App() {
       return (
         <EmptyState
           title="تسک تکمیل‌نشده‌ای نیست"
-          message="همهٔ تسک‌ها تکمیل یا تست شده‌اند. برای دیدن آن‌ها «همه» را انتخاب کن."
+          message="همهٔ تسک‌ها تکمیل شده‌اند. برای دیدن آن‌ها «همه» را انتخاب کن."
         />
       )
     }

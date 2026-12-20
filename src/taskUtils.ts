@@ -19,7 +19,7 @@ export interface Progress {
 
 /**
  * Progress of a single task: based on its subtasks, or on its own status
- * (completed / tested) when it has no subtasks. Nothing propagates between
+ * (completed) when it has no subtasks. Nothing propagates between
  * a task and its subtasks.
  */
 export function getTaskProgress(task: Task): Progress {

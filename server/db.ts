@@ -42,7 +42,7 @@ const SCHEMA: string[] = [
      description TEXT NOT NULL DEFAULT '',
      priority    TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')),
      status      TEXT NOT NULL CHECK (status IN
-                   ('not_started', 'prompt_provided', 'prompt_not_provided', 'completed', 'tested')),
+                   ('not_started', 'prompt_provided', 'prompt_not_provided', 'completed', 'tested', 'backlog')),
      category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
      scheduled_at TEXT NOT NULL DEFAULT '',
      favorite    INTEGER NOT NULL DEFAULT 0,
@@ -199,6 +199,52 @@ async function backfillUserId(db: Client, table: string, ownerId: string): Promi
   })
 }
 
+/**
+ * Older databases reject the backlog status because their CHECK constraint
+ * predates it. SQLite cannot alter a CHECK constraint, so the tasks table is
+ * rebuilt with the same columns and rows. Child tables keep their rows.
+ */
+async function allowBacklogStatus(db: Client): Promise<void> {
+  const table = await db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+  const sql = String(table.rows[0]?.sql ?? '')
+  if (sql === '' || sql.includes("'backlog'")) return
+
+  const columns = (await db.execute('PRAGMA table_info(tasks)')).rows.map((row) => String(row.name))
+  const columnList = columns.map((name) => `"${name}"`).join(', ')
+  const indexes = (
+    await db.execute(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks' AND sql IS NOT NULL",
+    )
+  ).rows.map((row) => String(row.sql))
+
+  const createSql = sql
+    .replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?("?tasks"?)/i, 'CREATE TABLE tasks_status_new')
+    .replace(
+      /('not_started',\s*'prompt_provided',\s*'prompt_not_provided',\s*'completed',\s*'tested')/,
+      "$1, 'backlog'",
+    )
+  if (!createSql.includes("'backlog'") || !createSql.startsWith('CREATE TABLE tasks_status_new')) {
+    throw new Error('Could not update the tasks status constraint')
+  }
+
+  // Dropping the old table would cascade-delete subtasks and prompts while foreign keys are on.
+  await db.execute('PRAGMA foreign_keys = OFF')
+  try {
+    await db.batch(
+      [
+        createSql,
+        `INSERT INTO tasks_status_new (${columnList}) SELECT ${columnList} FROM tasks`,
+        'DROP TABLE tasks',
+        'ALTER TABLE tasks_status_new RENAME TO tasks',
+        ...indexes,
+      ],
+      'write',
+    )
+  } finally {
+    await db.execute('PRAGMA foreign_keys = ON')
+  }
+}
+
 async function migrate(db: Client): Promise<void> {
   // Existing categories get position 0 and keep their creation order until they are first reordered.
   await addColumnIfMissing(db, 'categories', 'position', 'INTEGER NOT NULL DEFAULT 0')
@@ -218,6 +264,8 @@ async function migrate(db: Client): Promise<void> {
   await backfillUserId(db, 'tasks', ownerId)
   await backfillUserId(db, 'marketing_apps', ownerId)
   await backfillUserId(db, 'marketing_contacts', ownerId)
+
+  await allowBacklogStatus(db)
 
   await db.batch(USER_SCOPED_INDEXES, 'write')
 }
