@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Theme } from '../storage'
-import { tasksHref } from '../routing'
+import { marketingHref, projectsHref, tasksHref } from '../routing'
 import { LogoutIcon, MoonIcon, RefreshIcon, SpinnerIcon, SunIcon } from './icons'
 
 interface MarketingHeaderProps {
@@ -38,6 +38,12 @@ export function MarketingHeader({
           <nav className="site-nav-links" aria-label="بخش‌ها">
             <a href={tasksHref()} className="site-nav-link">
               تسک‌ها
+            </a>
+            <a href={projectsHref()} className="site-nav-link">
+              پروژه‌ها
+            </a>
+            <a href={marketingHref()} className="site-nav-link is-active" aria-current="page">
+              مارکتینگ
             </a>
           </nav>
         </div>

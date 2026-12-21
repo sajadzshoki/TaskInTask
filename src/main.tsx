@@ -6,6 +6,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { MarketingApp } from './MarketingApp'
+import { ProjectsApp } from './ProjectsApp'
 import { SessionGate } from './components/SessionGate'
 import { getAppArea, type AppArea } from './routing'
 import './styles.css'
@@ -20,6 +21,7 @@ function AppShell() {
   }, [])
 
   if (area === 'marketing') return <MarketingApp />
+  if (area === 'projects') return <ProjectsApp />
   return <App />
 }
 

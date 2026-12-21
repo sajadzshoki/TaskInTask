@@ -22,6 +22,8 @@ import { TaskListSkeleton } from './components/TaskListSkeleton'
 import { Pagination } from './components/Pagination'
 import { EmptyState } from './components/EmptyState'
 import { PlusIcon, XIcon } from './components/icons'
+import { getHashCategory, projectHref, replaceHashCategory } from './routing'
+import type { Project } from '../shared/projects'
 
 const NO_STATUS_COUNTS: Record<TaskStatus, number> = {
   not_started: 0,
@@ -71,6 +73,48 @@ export default function App() {
     const timer = window.setTimeout(() => setFilters({ query }), SEARCH_DELAY_MS)
     return () => window.clearTimeout(timer)
   }, [searchText, filters.query, setFilters])
+
+  const [linkedProjects, setLinkedProjects] = useState<Project[]>([])
+
+  // Open the category named in the address, e.g. when coming from a project page.
+  useEffect(() => {
+    const apply = () => {
+      const categoryId = getHashCategory()
+      if (categoryId !== filters.categoryId) setFilters({ categoryId })
+    }
+    apply()
+    window.addEventListener('hashchange', apply)
+    window.addEventListener('popstate', apply)
+    return () => {
+      window.removeEventListener('hashchange', apply)
+      window.removeEventListener('popstate', apply)
+    }
+  }, [])
+
+  useEffect(() => {
+    const categoryId = filters.categoryId
+    if (!categoryId) {
+      setLinkedProjects([])
+      return
+    }
+    let cancelled = false
+    api.projects
+      .list(categoryId)
+      .then((items) => {
+        if (!cancelled) setLinkedProjects(items)
+      })
+      .catch(() => {
+        if (!cancelled) setLinkedProjects([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [filters.categoryId])
+
+  const selectCategory = (categoryId: string | null) => {
+    setFilters({ categoryId })
+    replaceHashCategory('/', categoryId)
+  }
 
   const activeCategory = categories.find((category) => category.id === filters.categoryId) ?? null
   const counts = stats?.byCategory ?? {}
@@ -257,7 +301,7 @@ export default function App() {
             counts={counts}
             total={stats?.total ?? 0}
             activeId={filters.categoryId}
-            onSelect={(categoryId) => setFilters({ categoryId })}
+            onSelect={selectCategory}
             onManage={() => setCategoryManagerOpen(true)}
             onReorder={(ids) => workspace.reorderCategories(ids)}
           />
@@ -303,6 +347,25 @@ export default function App() {
                 />
               </div>
             </>
+          )}
+
+          {status === 'ready' && activeCategory && linkedProjects.length > 0 && (
+            <div className="task-project-links">
+              <span className="task-project-links-label">
+                {linkedProjects.length === 1 ? 'پروژه این دسته:' : 'پروژه‌های این دسته:'}
+              </span>
+              {linkedProjects.map((project) => (
+                <a key={project.id} className="task-project-link" href={projectHref(project.id)}>
+                  <span>{project.name}</span>
+                  {project.versionLabel && <span className="project-version">{project.versionLabel}</span>}
+                  {project.agents.length > 0 && (
+                    <span className="project-agent" dir="ltr">
+                      {project.agents.join(' · ')}
+                    </span>
+                  )}
+                </a>
+              ))}
+            </div>
           )}
 
           {actionError && (
@@ -354,7 +417,11 @@ export default function App() {
           onClose={() => setCategoryManagerOpen(false)}
           onCreate={workspace.createCategory}
           onUpdate={workspace.updateCategory}
-          onDelete={workspace.deleteCategory}
+          onDelete={async (id) => {
+            const ok = await workspace.deleteCategory(id)
+            if (ok && filters.categoryId === id) replaceHashCategory('/', null)
+            return ok
+          }}
         />
       )}
     </div>

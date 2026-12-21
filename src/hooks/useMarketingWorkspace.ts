@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, marketingListCacheKey } from '../api'
+import { CACHE_KEYS, cachedRead, peekCache } from '../dataCache'
 import {
   MARKETING_PAGE_SIZE,
   type MarketingApp,
@@ -7,6 +8,7 @@ import {
   type MarketingContactDraft,
   type MarketingContactFilters,
   type MarketingStats,
+  type MarketingWorkspaceState,
 } from '../../shared/marketing'
 
 export const LOAD_ERROR_MESSAGE = 'اتصال به سرور برقرار نشد.'
@@ -28,14 +30,16 @@ export const EMPTY_MARKETING_FILTERS: MarketingContactFilters = {
  * match the current filters are loaded in full so paging can happen locally.
  */
 export function useMarketingWorkspace() {
-  const [status, setStatus] = useState<LoadStatus>('loading')
-  const [apps, setApps] = useState<MarketingApp[]>([])
-  const [stats, setStats] = useState<MarketingStats | null>(null)
+  const cachedState = peekCache<MarketingWorkspaceState>(CACHE_KEYS.marketingState)
+  const cachedContacts = peekCache<MarketingContact[]>(marketingListCacheKey(EMPTY_MARKETING_FILTERS))
+  const [status, setStatus] = useState<LoadStatus>(cachedState ? 'ready' : 'loading')
+  const [apps, setApps] = useState<MarketingApp[]>(cachedState?.apps ?? [])
+  const [stats, setStats] = useState<MarketingStats | null>(cachedState?.stats ?? null)
 
   const [filters, setFiltersState] = useState<MarketingContactFilters>(EMPTY_MARKETING_FILTERS)
   const [page, setPageState] = useState(1)
-  const [allContacts, setAllContacts] = useState<MarketingContact[]>([])
-  const [listStatus, setListStatus] = useState<LoadStatus>('loading')
+  const [allContacts, setAllContacts] = useState<MarketingContact[]>(cachedContacts ?? [])
+  const [listStatus, setListStatus] = useState<LoadStatus>(cachedContacts ? 'ready' : 'loading')
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -43,9 +47,9 @@ export function useMarketingWorkspace() {
   const filtersRef = useRef<MarketingContactFilters>(EMPTY_MARKETING_FILTERS)
   const listRequestRef = useRef(0)
 
-  const fetchMeta = useCallback(async (): Promise<boolean> => {
+  const fetchMeta = useCallback(async (force = false): Promise<boolean> => {
     try {
-      const state = await api.marketing.loadState()
+      const state = await api.marketing.loadState(force)
       setApps(state.apps)
       setStats(state.stats)
       return true
@@ -55,21 +59,36 @@ export function useMarketingWorkspace() {
   }, [])
 
   const fetchList = useCallback(
-    async (nextFilters: MarketingContactFilters, showLoading: boolean): Promise<boolean> => {
+    async (
+      nextFilters: MarketingContactFilters,
+      showLoading: boolean,
+      force = false,
+    ): Promise<boolean> => {
       const requestId = ++listRequestRef.current
+      const key = marketingListCacheKey(nextFilters)
+      const cached = force ? undefined : peekCache<MarketingContact[]>(key)
+      if (cached) {
+        setAllContacts(cached)
+        setListStatus('ready')
+        return true
+      }
       if (showLoading) setListStatus('loading')
       try {
-        const first = await api.marketing.listContacts(nextFilters, 1)
+        const items = await cachedRead(
+          key,
+          async () => {
+            const first = await api.marketing.listContacts(nextFilters, 1)
+            const loaded = [...first.items]
+            const pageCount = Math.max(1, Math.ceil(first.total / MARKETING_PAGE_SIZE))
+            for (let pageNumber = 2; pageNumber <= pageCount; pageNumber += 1) {
+              const next = await api.marketing.listContacts(nextFilters, pageNumber)
+              loaded.push(...next.items)
+            }
+            return loaded
+          },
+          force,
+        )
         if (requestId !== listRequestRef.current) return true
-
-        const items = [...first.items]
-        const pageCount = Math.max(1, Math.ceil(first.total / MARKETING_PAGE_SIZE))
-        for (let pageNumber = 2; pageNumber <= pageCount; pageNumber += 1) {
-          const next = await api.marketing.listContacts(nextFilters, pageNumber)
-          if (requestId !== listRequestRef.current) return true
-          items.push(...next.items)
-        }
-
         setAllContacts(items)
         setListStatus('ready')
         return true
@@ -106,8 +125,8 @@ export function useMarketingWorkspace() {
 
   const reload = useCallback(async () => {
     setStatus('loading')
-    const metaOk = await fetchMeta()
-    const listOk = await fetchList(filtersRef.current, true)
+    const metaOk = await fetchMeta(true)
+    const listOk = await fetchList(filtersRef.current, true, true)
     setStatus(metaOk ? 'ready' : 'error')
     if (!metaOk || !listOk) setActionError(REFRESH_ERROR_MESSAGE)
   }, [fetchMeta, fetchList])
@@ -115,8 +134,8 @@ export function useMarketingWorkspace() {
   const refresh = useCallback(async () => {
     setRefreshing(true)
     setActionError(null)
-    const metaOk = await fetchMeta()
-    const listOk = await fetchList(filtersRef.current, false)
+    const metaOk = await fetchMeta(true)
+    const listOk = await fetchList(filtersRef.current, false, true)
     if (!metaOk || !listOk) setActionError(REFRESH_ERROR_MESSAGE)
     setRefreshing(false)
   }, [fetchMeta, fetchList])

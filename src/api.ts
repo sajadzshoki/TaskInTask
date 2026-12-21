@@ -18,6 +18,15 @@ import type {
   MarketingWorkspaceState,
 } from '../shared/marketing'
 import { dayRangeToInstants } from './dateUtils'
+import {
+  CACHE_KEYS,
+  afterWrite,
+  cachedRead,
+  clearCache,
+  peekCache,
+  writeCache,
+} from './dataCache'
+import type { Project, ProjectDraft, ProjectExportState } from '../shared/projects'
 
 export interface AuthUser {
   id: string
@@ -68,7 +77,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
         ? data.error
         : 'request_failed'
-    if (response.status === 401 && code === 'unauthorized') unauthorizedHandler?.()
+    if (response.status === 401 && code === 'unauthorized') {
+      clearCache()
+      unauthorizedHandler?.()
+    }
     throw new ApiError(response.status, code)
   }
   return data as T
@@ -76,21 +88,49 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const segment = (value: string) => encodeURIComponent(value)
 
+const TASK_DATA = [CACHE_KEYS.workspace, CACHE_KEYS.tasks]
+const CATEGORY_DATA = [CACHE_KEYS.workspace, CACHE_KEYS.tasks, CACHE_KEYS.projects]
+const PROJECT_DATA = [CACHE_KEYS.projects]
+const MARKETING_DATA = [CACHE_KEYS.marketingState, CACHE_KEYS.marketingContacts]
+
+/** Cache key for the full task list matching a set of filters. */
+export function taskListCacheKey(filters: TaskListFilters): string {
+  return `${CACHE_KEYS.tasks}${JSON.stringify(filters)}`
+}
+
+/** Cache key for the full marketing contact list matching a set of filters. */
+export function marketingListCacheKey(filters: MarketingContactFilters): string {
+  return `${CACHE_KEYS.marketingContacts}${JSON.stringify(filters)}`
+}
+
+async function startSession<T>(requestPromise: Promise<T>): Promise<T> {
+  const result = await requestPromise
+  clearCache()
+  return result
+}
+
 export const api = {
   session: {
     check: () =>
       request<{ authenticated: boolean; user?: AuthUser }>('GET', '/auth/session'),
     login: (input: { phone: string; password: string }) =>
-      request<{ ok: true; user: AuthUser }>('POST', '/auth/login', input),
+      startSession(request<{ ok: true; user: AuthUser }>('POST', '/auth/login', input)),
     register: (input: { phone: string; password: string; name: string }) =>
-      request<{ user: AuthUser }>('POST', '/auth/register', input),
+      startSession(request<{ user: AuthUser }>('POST', '/auth/register', input)),
     forgot: (phone: string) => request<{ ok: true }>('POST', '/auth/forgot', { phone }),
     reset: (input: { phone: string; code: string; password: string }) =>
       request<{ ok: true }>('POST', '/auth/reset', input),
-    logout: () => request<void>('POST', '/auth/logout'),
+    logout: async () => {
+      try {
+        await request<void>('POST', '/auth/logout')
+      } finally {
+        clearCache()
+      }
+    },
   },
 
-  loadState: () => request<WorkspaceState>('GET', '/state'),
+  loadState: (force = false) =>
+    cachedRead(CACHE_KEYS.workspace, () => request<WorkspaceState>('GET', '/state'), force),
 
   /** One page of tasks. Empty filter values are left out of the query string. */
   listTasks: (filters: TaskListFilters, page: number) => {
@@ -109,36 +149,45 @@ export const api = {
     request<AppState>('GET', `/export?category=${segment(categoryId ?? 'all')}`),
 
   reorderCategories: (ids: string[]) =>
-    request<Category[]>('POST', '/categories/reorder', { ids }),
+    afterWrite(request<Category[]>('POST', '/categories/reorder', { ids }), ...CATEGORY_DATA),
 
   createCategory: (input: { name: string; color: string }) =>
-    request<Category>('POST', '/categories', input),
+    afterWrite(request<Category>('POST', '/categories', input), ...CATEGORY_DATA),
   updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'color'>>) =>
-    request<Category>('PATCH', `/categories/${segment(id)}`, patch),
-  deleteCategory: (id: string) => request<void>('DELETE', `/categories/${segment(id)}`),
+    afterWrite(request<Category>('PATCH', `/categories/${segment(id)}`, patch), ...CATEGORY_DATA),
+  deleteCategory: (id: string) =>
+    afterWrite(request<void>('DELETE', `/categories/${segment(id)}`), ...CATEGORY_DATA),
 
-  createTask: (draft: TaskDraft) => request<Task>('POST', '/tasks', draft),
+  createTask: (draft: TaskDraft) => afterWrite(request<Task>('POST', '/tasks', draft), ...TASK_DATA),
   updateTask: (id: string, patch: TaskChange) =>
-    request<Task>('PATCH', `/tasks/${segment(id)}`, patch),
-  deleteTask: (id: string) => request<void>('DELETE', `/tasks/${segment(id)}`),
+    afterWrite(request<Task>('PATCH', `/tasks/${segment(id)}`, patch), ...TASK_DATA),
+  deleteTask: (id: string) =>
+    afterWrite(request<void>('DELETE', `/tasks/${segment(id)}`), ...TASK_DATA),
 
   createSubtask: (taskId: string, title: string) =>
-    request<Task>('POST', `/tasks/${segment(taskId)}/subtasks`, { title }),
+    afterWrite(request<Task>('POST', `/tasks/${segment(taskId)}/subtasks`, { title }), ...TASK_DATA),
   updateSubtask: (id: string, patch: { title?: string; completed?: boolean }) =>
-    request<Task>('PATCH', `/subtasks/${segment(id)}`, patch),
-  deleteSubtask: (id: string) => request<Task>('DELETE', `/subtasks/${segment(id)}`),
+    afterWrite(request<Task>('PATCH', `/subtasks/${segment(id)}`, patch), ...TASK_DATA),
+  deleteSubtask: (id: string) =>
+    afterWrite(request<Task>('DELETE', `/subtasks/${segment(id)}`), ...TASK_DATA),
 
   createPrompt: (taskId: string, input: { title: string; content: string }) =>
-    request<Task>('POST', `/tasks/${segment(taskId)}/prompts`, input),
+    afterWrite(request<Task>('POST', `/tasks/${segment(taskId)}/prompts`, input), ...TASK_DATA),
   updatePrompt: (id: string, patch: { title?: string; content?: string; executed?: boolean }) =>
-    request<Task>('PATCH', `/prompts/${segment(id)}`, patch),
-  deletePrompt: (id: string) => request<Task>('DELETE', `/prompts/${segment(id)}`),
+    afterWrite(request<Task>('PATCH', `/prompts/${segment(id)}`, patch), ...TASK_DATA),
+  deletePrompt: (id: string) =>
+    afterWrite(request<Task>('DELETE', `/prompts/${segment(id)}`), ...TASK_DATA),
 
   importData: (payload: { categories: Category[]; tasks: Task[] }) =>
-    request<{ ok: true }>('POST', '/import', payload),
+    afterWrite(request<{ ok: true }>('POST', '/import', payload), ...CATEGORY_DATA),
 
   marketing: {
-    loadState: () => request<MarketingWorkspaceState>('GET', '/marketing/state'),
+    loadState: (force = false) =>
+      cachedRead(
+        CACHE_KEYS.marketingState,
+        () => request<MarketingWorkspaceState>('GET', '/marketing/state'),
+        force,
+      ),
 
     listContacts: (filters: MarketingContactFilters, page: number) => {
       const params = new URLSearchParams({ page: String(page) })
@@ -152,15 +201,61 @@ export const api = {
 
     exportData: () => request<MarketingExportState>('GET', '/marketing/export'),
 
-    createApp: (name: string) => request<MarketingApp>('POST', '/marketing/apps', { name }),
+    createApp: (name: string) =>
+      afterWrite(request<MarketingApp>('POST', '/marketing/apps', { name }), ...MARKETING_DATA),
     updateApp: (id: string, patch: { name: string }) =>
-      request<MarketingApp>('PATCH', `/marketing/apps/${segment(id)}`, patch),
-    deleteApp: (id: string) => request<void>('DELETE', `/marketing/apps/${segment(id)}`),
+      afterWrite(
+        request<MarketingApp>('PATCH', `/marketing/apps/${segment(id)}`, patch),
+        ...MARKETING_DATA,
+      ),
+    deleteApp: (id: string) =>
+      afterWrite(request<void>('DELETE', `/marketing/apps/${segment(id)}`), ...MARKETING_DATA),
 
     createContact: (draft: MarketingContactDraft) =>
-      request<MarketingContact>('POST', '/marketing/contacts', draft),
+      afterWrite(
+        request<MarketingContact>('POST', '/marketing/contacts', draft),
+        ...MARKETING_DATA,
+      ),
     updateContact: (id: string, patch: Partial<MarketingContactDraft>) =>
-      request<MarketingContact>('PATCH', `/marketing/contacts/${segment(id)}`, patch),
-    deleteContact: (id: string) => request<void>('DELETE', `/marketing/contacts/${segment(id)}`),
+      afterWrite(
+        request<MarketingContact>('PATCH', `/marketing/contacts/${segment(id)}`, patch),
+        ...MARKETING_DATA,
+      ),
+    deleteContact: (id: string) =>
+      afterWrite(request<void>('DELETE', `/marketing/contacts/${segment(id)}`), ...MARKETING_DATA),
+  },
+
+  projects: {
+    list: async (categoryId: string | null = null, force = false): Promise<Project[]> => {
+      const all = await cachedRead(
+        CACHE_KEYS.projects,
+        () => request<Project[]>('GET', '/projects'),
+        force,
+      )
+      return categoryId ? all.filter((project) => project.categoryIds.includes(categoryId)) : all
+    },
+    get: async (id: string, force = false): Promise<Project> => {
+      if (!force) {
+        const cached = peekCache<Project[]>(CACHE_KEYS.projects)?.find((project) => project.id === id)
+        if (cached) return cached
+      }
+      const project = await request<Project>('GET', `/projects/${segment(id)}`)
+      const list = peekCache<Project[]>(CACHE_KEYS.projects)
+      if (list?.some((item) => item.id === id)) {
+        // Keep the cached list consistent with a freshly loaded project.
+        writeCache(
+          CACHE_KEYS.projects,
+          list.map((item) => (item.id === id ? project : item)),
+        )
+      }
+      return project
+    },
+    create: (draft: ProjectDraft) =>
+      afterWrite(request<Project>('POST', '/projects', draft), ...PROJECT_DATA),
+    update: (id: string, patch: Partial<ProjectDraft>) =>
+      afterWrite(request<Project>('PATCH', `/projects/${segment(id)}`, patch), ...PROJECT_DATA),
+    remove: (id: string) =>
+      afterWrite(request<void>('DELETE', `/projects/${segment(id)}`), ...PROJECT_DATA),
+    exportData: () => request<ProjectExportState>('GET', '/projects/export'),
   },
 }

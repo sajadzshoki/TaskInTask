@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Theme } from '../storage'
-import { marketingHref } from '../routing'
+import { marketingHref, projectsHref, tasksHref } from '../routing'
 import { toPersianDigits, type Progress } from '../taskUtils'
 import { LogoutIcon, MoonIcon, RefreshIcon, SpinnerIcon, SunIcon } from './icons'
 
@@ -32,6 +32,12 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
         <div className="site-nav-brand">
           <h1 className="site-nav-title">تسک‌های من</h1>
           <nav className="site-nav-links" aria-label="بخش‌ها">
+            <a href={tasksHref()} className="site-nav-link is-active" aria-current="page">
+              تسک‌ها
+            </a>
+            <a href={projectsHref()} className="site-nav-link">
+              پروژه‌ها
+            </a>
             <a href={marketingHref()} className="site-nav-link">
               مارکتینگ
             </a>

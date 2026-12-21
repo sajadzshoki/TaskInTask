@@ -66,6 +66,32 @@ import {
   type MarketingContactInput,
   type MarketingContactPatch,
 } from './marketingRepository.js'
+import {
+  MAX_PROJECT_AGENT_LENGTH,
+  MAX_PROJECT_AGENTS,
+  MAX_PROJECT_CATEGORIES,
+  MAX_PROJECT_COVER_LENGTH,
+  MAX_PROJECT_DESCRIPTION_LENGTH,
+  MAX_PROJECT_LINKS,
+  MAX_PROJECT_LINK_TITLE_LENGTH,
+  MAX_PROJECT_LINK_URL_LENGTH,
+  MAX_PROJECT_NAME_LENGTH,
+  MAX_PROJECT_SHORT_TEXT_LENGTH,
+  MAX_PROJECT_TEXT_LENGTH,
+  PROJECT_STATUSES,
+  type ProjectDraft,
+  type ProjectLinkDraft,
+  type ProjectStatus,
+} from '../shared/projects.js'
+import {
+  createProject,
+  deleteProject,
+  exportProjects,
+  getProject,
+  listProjects,
+  updateProject,
+  type ProjectPatch,
+} from './projectRepository.js'
 import { ApiError } from './errors.js'
 import {
   SESSION_MAX_AGE_SECONDS,
@@ -604,6 +630,168 @@ async function routeMarketing(
   throw new ApiError(404, 'not_found')
 }
 
+// ----- Projects -----
+
+const parseProjectStatus = (value: unknown): ProjectStatus =>
+  oneOf(value, PROJECT_STATUSES, 'invalid_status')
+
+const projectText = (value: unknown, code: string, max: number) =>
+  text(value, code, max, { allowEmpty: true })
+
+function parseProjectDay(value: unknown): string {
+  if (value === null || value === '') return ''
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
+    throw invalid('invalid_date')
+  }
+  return value
+}
+
+function parseProjectAgents(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MAX_PROJECT_AGENTS) throw invalid('invalid_agents')
+  const agents = value.map((item) => text(item, 'invalid_agents', MAX_PROJECT_AGENT_LENGTH))
+  const seen = new Set<string>()
+  return agents.filter((agent) => {
+    const key = agent.toLocaleLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function parseProjectCategories(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MAX_PROJECT_CATEGORIES) throw invalid('invalid_category')
+  const ids = value.map((item) => id(item, 'invalid_category'))
+  if (new Set(ids).size !== ids.length) throw invalid('invalid_category')
+  return ids
+}
+
+function parseProjectUrl(value: unknown): string {
+  const raw = text(value, 'invalid_url', MAX_PROJECT_LINK_URL_LENGTH)
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`
+  let parsed: URL
+  try {
+    parsed = new URL(candidate)
+  } catch {
+    throw invalid('invalid_url')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw invalid('invalid_url')
+  return candidate
+}
+
+function parseProjectLinks(value: unknown): ProjectLinkDraft[] {
+  if (!Array.isArray(value) || value.length > MAX_PROJECT_LINKS) throw invalid('invalid_links')
+  return value.map((item) => {
+    const link = asObject(item, 'invalid_links')
+    return {
+      title: projectText(link.title ?? '', 'invalid_links', MAX_PROJECT_LINK_TITLE_LENGTH),
+      url: parseProjectUrl(link.url),
+    }
+  })
+}
+
+const COVER_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
+
+function parseProjectCover(value: unknown): string {
+  if (value === null || value === '') return ''
+  if (
+    typeof value !== 'string' ||
+    value.length > MAX_PROJECT_COVER_LENGTH ||
+    !COVER_PATTERN.test(value)
+  ) {
+    throw invalid('invalid_cover')
+  }
+  return value
+}
+
+function parseProjectCreate(body: Body): ProjectDraft {
+  return {
+    name: text(body.name, 'invalid_name', MAX_PROJECT_NAME_LENGTH),
+    description: projectText(body.description ?? '', 'invalid_description', MAX_PROJECT_DESCRIPTION_LENGTH),
+    agents: field(body, 'agents', parseProjectAgents) ?? [],
+    versionLabel: projectText(body.versionLabel ?? '', 'invalid_version_label', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    techStack: projectText(body.techStack ?? '', 'invalid_tech_stack', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    localPath: projectText(body.localPath ?? '', 'invalid_local_path', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    envNotes: projectText(body.envNotes ?? '', 'invalid_env_notes', MAX_PROJECT_TEXT_LENGTH),
+    notes: projectText(body.notes ?? '', 'invalid_notes', MAX_PROJECT_TEXT_LENGTH),
+    clientName: projectText(body.clientName ?? '', 'invalid_client_name', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    startedOn: parseProjectDay(body.startedOn ?? ''),
+    deliveredOn: parseProjectDay(body.deliveredOn ?? ''),
+    status: field(body, 'status', parseProjectStatus) ?? 'not_started',
+    categoryIds: field(body, 'categoryIds', parseProjectCategories) ?? [],
+    links: field(body, 'links', parseProjectLinks) ?? [],
+    cover: field(body, 'cover', parseProjectCover) ?? '',
+  }
+}
+
+function parseProjectPatch(body: Body): ProjectPatch {
+  return {
+    name: field(body, 'name', (value) => text(value, 'invalid_name', MAX_PROJECT_NAME_LENGTH)),
+    description: field(body, 'description', (value) =>
+      projectText(value, 'invalid_description', MAX_PROJECT_DESCRIPTION_LENGTH),
+    ),
+    agents: field(body, 'agents', parseProjectAgents),
+    versionLabel: field(body, 'versionLabel', (value) =>
+      projectText(value, 'invalid_version_label', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    ),
+    techStack: field(body, 'techStack', (value) =>
+      projectText(value, 'invalid_tech_stack', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    ),
+    localPath: field(body, 'localPath', (value) =>
+      projectText(value, 'invalid_local_path', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    ),
+    envNotes: field(body, 'envNotes', (value) =>
+      projectText(value, 'invalid_env_notes', MAX_PROJECT_TEXT_LENGTH),
+    ),
+    notes: field(body, 'notes', (value) => projectText(value, 'invalid_notes', MAX_PROJECT_TEXT_LENGTH)),
+    clientName: field(body, 'clientName', (value) =>
+      projectText(value, 'invalid_client_name', MAX_PROJECT_SHORT_TEXT_LENGTH),
+    ),
+    startedOn: field(body, 'startedOn', parseProjectDay),
+    deliveredOn: field(body, 'deliveredOn', parseProjectDay),
+    status: field(body, 'status', parseProjectStatus),
+    categoryIds: field(body, 'categoryIds', parseProjectCategories),
+    links: field(body, 'links', parseProjectLinks),
+    cover: field(body, 'cover', parseProjectCover),
+  }
+}
+
+async function routeProjects(
+  userId: string,
+  method: string,
+  parts: string[],
+  body: Body,
+  query: URLSearchParams,
+): Promise<RouteResult> {
+  // parts: ['projects', id or 'export']
+  const resourceId = parts[1]
+
+  if (parts.length === 1 && method === 'GET') {
+    const rawCategory = query.get('category')
+    const categoryId =
+      rawCategory === null || rawCategory === '' || rawCategory === 'all'
+        ? null
+        : id(rawCategory, 'invalid_category')
+    return ok(await listProjects(userId, categoryId))
+  }
+  if (parts.length === 1 && method === 'POST') {
+    return created(await createProject(userId, parseProjectCreate(body)))
+  }
+  if (parts.length === 2 && resourceId === 'export' && method === 'GET') {
+    return ok(await exportProjects(userId))
+  }
+  if (parts.length === 2) {
+    const projectId = id(resourceId, 'invalid_id')
+    if (method === 'GET') return ok(await getProject(userId, projectId))
+    if (method === 'PATCH') return ok(await updateProject(userId, projectId, parseProjectPatch(body)))
+    if (method === 'DELETE') {
+      await deleteProject(userId, projectId)
+      return noContent
+    }
+  }
+
+  throw new ApiError(404, 'not_found')
+}
+
 // ----- HTTP plumbing -----
 
 const JSON_HEADERS = {
@@ -743,7 +931,9 @@ export async function handleRequest(request: Request): Promise<Response> {
     const result =
       segments[0] === 'marketing'
         ? await routeMarketing(userId, method, segments, body, query)
-        : await route(userId, method, segments, body, query)
+        : segments[0] === 'projects'
+          ? await routeProjects(userId, method, segments, body, query)
+          : await route(userId, method, segments, body, query)
     return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {

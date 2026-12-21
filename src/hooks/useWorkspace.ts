@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, taskListCacheKey } from '../api'
+import { CACHE_KEYS, cachedRead, peekCache } from '../dataCache'
 import { pickCategoryColor } from '../categoryColors'
+import { getHashCategory } from '../routing'
 import {
   TASK_PAGE_SIZE,
   type Category,
@@ -9,6 +11,7 @@ import {
   type TaskDraft,
   type TaskListFilters,
   type WorkspaceStats,
+  type WorkspaceState,
 } from '../types'
 
 export const LOAD_ERROR_MESSAGE = 'اتصال به سرور برقرار نشد.'
@@ -37,15 +40,28 @@ export interface SubtaskChange {
  * copy is updated from the server's response.
  */
 export function useWorkspace() {
-  const [status, setStatus] = useState<LoadStatus>('loading')
-  const [categories, setCategories] = useState<Category[]>([])
-  const [stats, setStats] = useState<WorkspaceStats | null>(null)
+  const cachedState = peekCache<WorkspaceState>(CACHE_KEYS.workspace)
+  const [status, setStatus] = useState<LoadStatus>(cachedState ? 'ready' : 'loading')
+  const [categories, setCategories] = useState<Category[]>(cachedState?.categories ?? [])
+  const [stats, setStats] = useState<WorkspaceStats | null>(cachedState?.stats ?? null)
 
-  const [filters, setFiltersState] = useState<TaskListFilters>(EMPTY_FILTERS)
+  const [filters, setFiltersState] = useState<TaskListFilters>(() => ({
+    ...EMPTY_FILTERS,
+    categoryId: getHashCategory(),
+  }))
   const [page, setPageState] = useState(1)
   /** Full list for the current server filters. Completion view and paging happen in the UI. */
-  const [allTasks, setAllTasks] = useState<Task[]>([])
-  const [listStatus, setListStatus] = useState<LoadStatus>('loading')
+  const [allTasks, setAllTasks] = useState<Task[]>(
+    () =>
+      peekCache<Task[]>(
+        taskListCacheKey({ ...EMPTY_FILTERS, categoryId: getHashCategory() }),
+      ) ?? [],
+  )
+  const [listStatus, setListStatus] = useState<LoadStatus>(() =>
+    peekCache(taskListCacheKey({ ...EMPTY_FILTERS, categoryId: getHashCategory() }))
+      ? 'ready'
+      : 'loading',
+  )
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -54,9 +70,9 @@ export function useWorkspace() {
   const filtersRef = useRef<TaskListFilters>(EMPTY_FILTERS)
   const listRequestRef = useRef(0)
 
-  const fetchMeta = useCallback(async (): Promise<boolean> => {
+  const fetchMeta = useCallback(async (force = false): Promise<boolean> => {
     try {
-      const state = await api.loadState()
+      const state = await api.loadState(force)
       setCategories(state.categories)
       setStats(state.stats)
       return true
@@ -69,21 +85,36 @@ export function useWorkspace() {
    * Loads every task that matches the filters (all pages). The completion switch
    * and pagination then work on this local list without another network trip.
    */
-  const fetchList = useCallback(async (nextFilters: TaskListFilters, showLoading: boolean): Promise<boolean> => {
+  const fetchList = useCallback(async (
+    nextFilters: TaskListFilters,
+    showLoading: boolean,
+    force = false,
+  ): Promise<boolean> => {
     const requestId = ++listRequestRef.current
+    const key = taskListCacheKey(nextFilters)
+    const cached = force ? undefined : peekCache<Task[]>(key)
+    if (cached) {
+      setAllTasks(cached)
+      setListStatus('ready')
+      return true
+    }
     if (showLoading) setListStatus('loading')
     try {
-      const first = await api.listTasks(nextFilters, 1)
+      const items = await cachedRead(
+        key,
+        async () => {
+          const first = await api.listTasks(nextFilters, 1)
+          const loaded = [...first.items]
+          const pageCount = Math.max(1, Math.ceil(first.total / TASK_PAGE_SIZE))
+          for (let pageNumber = 2; pageNumber <= pageCount; pageNumber += 1) {
+            const next = await api.listTasks(nextFilters, pageNumber)
+            loaded.push(...next.items)
+          }
+          return loaded
+        },
+        force,
+      )
       if (requestId !== listRequestRef.current) return true
-
-      const items = [...first.items]
-      const pageCount = Math.max(1, Math.ceil(first.total / TASK_PAGE_SIZE))
-      for (let pageNumber = 2; pageNumber <= pageCount; pageNumber += 1) {
-        const next = await api.listTasks(nextFilters, pageNumber)
-        if (requestId !== listRequestRef.current) return true
-        items.push(...next.items)
-      }
-
       setAllTasks(items)
       setListStatus('ready')
       return true
@@ -118,9 +149,9 @@ export function useWorkspace() {
   /** Full reload: categories, counts and the task list. Used by the header refresh and the error retry. */
   const reload = useCallback(async () => {
     setStatus('loading')
-    const ok = await fetchMeta()
+    const ok = await fetchMeta(true)
     setStatus(ok ? 'ready' : 'error')
-    await fetchList(filtersRef.current, true)
+    await fetchList(filtersRef.current, true, true)
   }, [fetchMeta, fetchList])
 
   /**
@@ -129,8 +160,8 @@ export function useWorkspace() {
    */
   const refresh = useCallback(async () => {
     setRefreshing(true)
-    const metaOk = await fetchMeta()
-    const listOk = await fetchList(filtersRef.current, false)
+    const metaOk = await fetchMeta(true)
+    const listOk = await fetchList(filtersRef.current, false, true)
     setRefreshing(false)
     setActionError(metaOk && listOk ? null : REFRESH_ERROR_MESSAGE)
   }, [fetchMeta, fetchList])

@@ -105,6 +105,48 @@ const SCHEMA: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_marketing_contacts_reception ON marketing_contacts(reception)',
   'CREATE INDEX IF NOT EXISTS idx_marketing_contact_apps_app ON marketing_contact_apps(app_id)',
   'CREATE INDEX IF NOT EXISTS idx_marketing_contact_channels_channel ON marketing_contact_channels(channel)',
+  // Projects live in new tables only. Existing task, subtask, prompt and category tables are not altered.
+  `CREATE TABLE IF NOT EXISTS projects (
+     id            TEXT PRIMARY KEY,
+     user_id       TEXT NOT NULL DEFAULT '',
+     name          TEXT NOT NULL,
+     description   TEXT NOT NULL DEFAULT '',
+     agents        TEXT NOT NULL DEFAULT '[]',
+     version_label TEXT NOT NULL DEFAULT '',
+     tech_stack    TEXT NOT NULL DEFAULT '',
+     local_path    TEXT NOT NULL DEFAULT '',
+     env_notes     TEXT NOT NULL DEFAULT '',
+     notes         TEXT NOT NULL DEFAULT '',
+     client_name   TEXT NOT NULL DEFAULT '',
+     started_on    TEXT NOT NULL DEFAULT '',
+     delivered_on  TEXT NOT NULL DEFAULT '',
+     status        TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN
+                     ('not_started', 'in_progress', 'completed', 'delivered')),
+     created_at    TEXT NOT NULL,
+     updated_at    TEXT NOT NULL
+   )`,
+  // category_id has no foreign key, so deleting a category cannot cascade into other data.
+  // The link rows are removed explicitly when a category is deleted.
+  `CREATE TABLE IF NOT EXISTS project_categories (
+     project_id  TEXT NOT NULL,
+     category_id TEXT NOT NULL,
+     position    INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (project_id, category_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS project_links (
+     id         TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     title      TEXT NOT NULL DEFAULT '',
+     url        TEXT NOT NULL,
+     position   INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS project_covers (
+     project_id TEXT PRIMARY KEY,
+     data       TEXT NOT NULL
+   )`,
+  'CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id, updated_at)',
+  'CREATE INDEX IF NOT EXISTS idx_project_categories_category ON project_categories(category_id)',
+  'CREATE INDEX IF NOT EXISTS idx_project_links_project ON project_links(project_id, position)',
 ]
 
 /** Indexes that need user_id — created after migrate adds the column on older DBs. */
