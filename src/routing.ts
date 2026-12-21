@@ -1,9 +1,11 @@
-/** Lightweight hash routing between the task manager, projects, and marketing CRM. */
+/** Lightweight hash routing between the task manager, today, projects, files, and marketing CRM. */
 
-export type AppArea = 'tasks' | 'marketing' | 'projects'
+export type AppArea = 'today' | 'tasks' | 'marketing' | 'projects' | 'files'
 
 const MARKETING_HASH = '#/marketing'
 const PROJECTS_HASH = '#/projects'
+const TODAY_HASH = '#/today'
+const FILES_HASH = '#/files'
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 
@@ -18,6 +20,8 @@ export function getAppArea(hash = window.location.hash): AppArea {
   const { path } = splitHash(hash)
   if (path === '/marketing' || path.startsWith('/marketing/')) return 'marketing'
   if (path === '/projects' || path.startsWith('/projects/')) return 'projects'
+  if (path === '/today' || path.startsWith('/today/')) return 'today'
+  if (path === '/files' || path.startsWith('/files/')) return 'files'
   return 'tasks'
 }
 
@@ -29,6 +33,14 @@ export function getProjectId(hash = window.location.hash): string | null {
   return ID_PATTERN.test(id) ? id : null
 }
 
+/** Document id from `#/files/<id>`, or null on the document list. */
+export function getFileId(hash = window.location.hash): string | null {
+  const { path } = splitHash(hash)
+  if (!path.startsWith('/files/')) return null
+  const id = decodeURIComponent(path.slice('/files/'.length).replace(/\/$/, ''))
+  return ID_PATTERN.test(id) ? id : null
+}
+
 /** Category selected through the address, e.g. `#/?category=<id>`. */
 export function getHashCategory(hash = window.location.hash): string | null {
   const value = splitHash(hash).query.get('category')
@@ -37,6 +49,10 @@ export function getHashCategory(hash = window.location.hash): string | null {
 
 export function tasksHref(categoryId?: string | null): string {
   return categoryId ? `#/?category=${encodeURIComponent(categoryId)}` : '#/'
+}
+
+export function todayHref(): string {
+  return TODAY_HASH
 }
 
 export function marketingHref(): string {
@@ -51,9 +67,25 @@ export function projectHref(id: string): string {
   return `${PROJECTS_HASH}/${encodeURIComponent(id)}`
 }
 
+export function filesHref(): string {
+  return FILES_HASH
+}
+
+export function fileHref(id: string): string {
+  return `${FILES_HASH}/${encodeURIComponent(id)}`
+}
+
 export function navigateTo(area: AppArea): void {
   window.location.hash =
-    area === 'marketing' ? MARKETING_HASH : area === 'projects' ? PROJECTS_HASH : '#/'
+    area === 'marketing'
+      ? MARKETING_HASH
+      : area === 'projects'
+        ? PROJECTS_HASH
+        : area === 'today'
+          ? TODAY_HASH
+          : area === 'files'
+            ? FILES_HASH
+            : '#/'
 }
 
 /** Updates the category in the current address without adding a history entry. */

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { Theme } from '../storage'
-import { marketingHref, projectsHref, tasksHref } from '../routing'
 import { toPersianDigits, type Progress } from '../taskUtils'
+import { BackupButton } from './BackupButton'
 import { LogoutIcon, MoonIcon, RefreshIcon, SpinnerIcon, SunIcon } from './icons'
+import { SiteNavLinks } from './SiteNavLinks'
 
 interface HeaderProps {
   theme: Theme
@@ -31,17 +32,7 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
       <div className="site-nav-inner">
         <div className="site-nav-brand">
           <h1 className="site-nav-title">تسک‌های من</h1>
-          <nav className="site-nav-links" aria-label="بخش‌ها">
-            <a href={tasksHref()} className="site-nav-link is-active" aria-current="page">
-              تسک‌ها
-            </a>
-            <a href={projectsHref()} className="site-nav-link">
-              پروژه‌ها
-            </a>
-            <a href={marketingHref()} className="site-nav-link">
-              مارکتینگ
-            </a>
-          </nav>
+          <SiteNavLinks current="tasks" />
         </div>
 
         <div className="site-nav-actions">
@@ -56,6 +47,7 @@ export function Header({ theme, onToggleTheme, progress, onRefresh, refreshing, 
               <span className="overall-progress-text">{toPersianDigits(progress.percent)}٪</span>
             </div>
           )}
+          <BackupButton disabled={loggingOut} />
           <button
             type="button"
             className={`icon-button${refreshing ? ' is-spinning' : ''}`}

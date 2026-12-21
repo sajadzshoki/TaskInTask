@@ -521,6 +521,7 @@ export async function deleteCategory(userId: string, id: string): Promise<void> 
       args: [id, userId],
     },
     { sql: 'DELETE FROM project_categories WHERE category_id = ?', args: [id] },
+    { sql: 'DELETE FROM project_choices WHERE category_id = ? AND user_id = ?', args: [id, userId] },
     { sql: 'DELETE FROM categories WHERE id = ? AND user_id = ?', args: [id, userId] },
   ])
 }

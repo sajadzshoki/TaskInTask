@@ -147,6 +147,32 @@ const SCHEMA: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id, updated_at)',
   'CREATE INDEX IF NOT EXISTS idx_project_categories_category ON project_categories(category_id)',
   'CREATE INDEX IF NOT EXISTS idx_project_links_project ON project_links(project_id, position)',
+  // Choices and documents are new tables. Existing task, project and category tables are not altered.
+  // category_id has no foreign key, so deleting a category cannot cascade into other data.
+  `CREATE TABLE IF NOT EXISTS project_choices (
+     category_id TEXT PRIMARY KEY,
+     project_id  TEXT NOT NULL,
+     user_id     TEXT NOT NULL,
+     reason      TEXT NOT NULL DEFAULT '',
+     updated_at  TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS documents (
+     id            TEXT PRIMARY KEY,
+     user_id       TEXT NOT NULL,
+     title         TEXT NOT NULL,
+     original_name TEXT NOT NULL,
+     mime_type     TEXT NOT NULL DEFAULT '',
+     size_bytes    INTEGER NOT NULL,
+     created_at    TEXT NOT NULL,
+     updated_at    TEXT NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS document_files (
+     document_id TEXT PRIMARY KEY,
+     data        TEXT NOT NULL
+   )`,
+  'CREATE INDEX IF NOT EXISTS idx_project_choices_user ON project_choices(user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_project_choices_project ON project_choices(project_id)',
+  'CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id, updated_at)',
 ]
 
 /** Indexes that need user_id — created after migrate adds the column on older DBs. */

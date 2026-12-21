@@ -69,6 +69,8 @@ export const CACHE_KEYS = {
   workspace: 'workspace',
   tasks: 'tasks:',
   projects: 'projects',
+  projectChoices: 'project-choices',
+  documents: 'documents',
   marketingState: 'marketing:state',
   marketingContacts: 'marketing:contacts:',
 } as const

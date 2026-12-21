@@ -78,20 +78,39 @@ import {
   MAX_PROJECT_NAME_LENGTH,
   MAX_PROJECT_SHORT_TEXT_LENGTH,
   MAX_PROJECT_TEXT_LENGTH,
+  MAX_PROJECT_CHOICE_REASON_LENGTH,
   PROJECT_STATUSES,
   type ProjectDraft,
   type ProjectLinkDraft,
   type ProjectStatus,
 } from '../shared/projects.js'
 import {
+  MAX_DOCUMENT_BYTES,
+  MAX_DOCUMENT_MIME_LENGTH,
+  MAX_DOCUMENT_NAME_LENGTH,
+  MAX_DOCUMENT_TITLE_LENGTH,
+} from '../shared/documents.js'
+import {
+  clearProjectChoice,
   createProject,
   deleteProject,
   exportProjects,
   getProject,
+  listProjectChoices,
   listProjects,
+  setProjectChoice,
   updateProject,
   type ProjectPatch,
 } from './projectRepository.js'
+import {
+  createDocument,
+  deleteDocument,
+  getDocument,
+  getDocumentContent,
+  listDocuments,
+  renameDocument,
+} from './documentRepository.js'
+import { exportAccountBackup } from './backupRepository.js'
 import { ApiError } from './errors.js'
 import {
   SESSION_MAX_AGE_SECONDS,
@@ -762,7 +781,7 @@ async function routeProjects(
   body: Body,
   query: URLSearchParams,
 ): Promise<RouteResult> {
-  // parts: ['projects', id or 'export']
+  // parts: ['projects', id or 'export' or 'choices']
   const resourceId = parts[1]
 
   if (parts.length === 1 && method === 'GET') {
@@ -779,12 +798,85 @@ async function routeProjects(
   if (parts.length === 2 && resourceId === 'export' && method === 'GET') {
     return ok(await exportProjects(userId))
   }
+  if (parts.length === 2 && resourceId === 'choices' && method === 'GET') {
+    return ok(await listProjectChoices(userId))
+  }
+  if (parts.length === 2 && resourceId === 'choices' && method === 'PUT') {
+    const categoryId = id(body.categoryId, 'invalid_category')
+    const projectId = id(body.projectId, 'invalid_id')
+    const reason =
+      body.reason === undefined
+        ? ''
+        : projectText(body.reason, 'invalid_reason', MAX_PROJECT_CHOICE_REASON_LENGTH)
+    return ok(await setProjectChoice(userId, categoryId, projectId, reason))
+  }
+  if (parts.length === 2 && resourceId === 'choices' && method === 'DELETE') {
+    const categoryId = id(query.get('category'), 'invalid_category')
+    await clearProjectChoice(userId, categoryId)
+    return noContent
+  }
   if (parts.length === 2) {
     const projectId = id(resourceId, 'invalid_id')
     if (method === 'GET') return ok(await getProject(userId, projectId))
     if (method === 'PATCH') return ok(await updateProject(userId, projectId, parseProjectPatch(body)))
     if (method === 'DELETE') {
       await deleteProject(userId, projectId)
+      return noContent
+    }
+  }
+
+  throw new ApiError(404, 'not_found')
+}
+
+const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/
+
+function decodedBase64Size(data: string): number {
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
+  return Math.floor((data.length * 3) / 4) - padding
+}
+
+function parseDocumentData(value: unknown): string {
+  if (typeof value !== 'string' || value === '' || value.length % 4 !== 0 || !BASE64_PATTERN.test(value)) {
+    throw invalid('invalid_file')
+  }
+  const size = decodedBase64Size(value)
+  if (size <= 0) throw invalid('invalid_file')
+  if (size > MAX_DOCUMENT_BYTES) throw new ApiError(413, 'file_too_large')
+  return value
+}
+
+async function routeDocuments(
+  userId: string,
+  method: string,
+  parts: string[],
+  body: Body,
+): Promise<RouteResult> {
+  const resourceId = parts[1]
+  const child = parts[2]
+
+  if (parts.length === 1 && method === 'GET') return ok(await listDocuments(userId))
+  if (parts.length === 1 && method === 'POST') {
+    const title = text(body.title, 'invalid_title', MAX_DOCUMENT_TITLE_LENGTH)
+    const originalName = text(body.originalName, 'invalid_name', MAX_DOCUMENT_NAME_LENGTH)
+    const mimeType =
+      body.mimeType === undefined || body.mimeType === ''
+        ? ''
+        : text(body.mimeType, 'invalid_mime', MAX_DOCUMENT_MIME_LENGTH)
+    const data = parseDocumentData(body.data)
+    return created(await createDocument(userId, { title, originalName, mimeType, data }, decodedBase64Size(data)))
+  }
+  if (parts.length === 3 && child === 'content' && method === 'GET') {
+    return ok(await getDocumentContent(userId, id(resourceId, 'invalid_id')))
+  }
+  if (parts.length === 2) {
+    const documentId = id(resourceId, 'invalid_id')
+    if (method === 'GET') return ok(await getDocument(userId, documentId))
+    if (method === 'PATCH') {
+      const title = text(body.title, 'invalid_title', MAX_DOCUMENT_TITLE_LENGTH)
+      return ok(await renameDocument(userId, documentId, title))
+    }
+    if (method === 'DELETE') {
+      await deleteDocument(userId, documentId)
       return noContent
     }
   }
@@ -926,14 +1018,20 @@ export async function handleRequest(request: Request): Promise<Response> {
 
     const method = request.method
     const body =
-      method === 'POST' || method === 'PATCH' ? asObject(await readJsonBody(request)) : {}
+      method === 'POST' || method === 'PATCH' || method === 'PUT'
+        ? asObject(await readJsonBody(request))
+        : {}
     const query = new URL(request.url).searchParams
     const result =
       segments[0] === 'marketing'
         ? await routeMarketing(userId, method, segments, body, query)
         : segments[0] === 'projects'
           ? await routeProjects(userId, method, segments, body, query)
-          : await route(userId, method, segments, body, query)
+          : segments[0] === 'files'
+            ? await routeDocuments(userId, method, segments, body)
+            : segments[0] === 'backup' && segments.length === 1 && method === 'GET'
+              ? ok(await exportAccountBackup(userId))
+              : await route(userId, method, segments, body, query)
     return jsonResponse(result.status, result.data)
   } catch (error) {
     if (error instanceof ApiError) {

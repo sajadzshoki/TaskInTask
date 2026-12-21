@@ -1,12 +1,13 @@
-import type {
-  AppState,
-  Category,
-  Task,
-  TaskChange,
-  TaskDraft,
-  TaskListFilters,
-  TaskPage,
-  WorkspaceState,
+import {
+  TASK_PAGE_SIZE,
+  type AppState,
+  type Category,
+  type Task,
+  type TaskChange,
+  type TaskDraft,
+  type TaskListFilters,
+  type TaskPage,
+  type WorkspaceState,
 } from './types'
 import type {
   MarketingApp,
@@ -26,7 +27,8 @@ import {
   peekCache,
   writeCache,
 } from './dataCache'
-import type { Project, ProjectDraft, ProjectExportState } from '../shared/projects'
+import type { Project, ProjectChoice, ProjectDraft, ProjectExportState } from '../shared/projects'
+import type { DocumentContent, DocumentDraft, DocumentRecord } from '../shared/documents'
 
 export interface AuthUser {
   id: string
@@ -89,8 +91,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const segment = (value: string) => encodeURIComponent(value)
 
 const TASK_DATA = [CACHE_KEYS.workspace, CACHE_KEYS.tasks]
-const CATEGORY_DATA = [CACHE_KEYS.workspace, CACHE_KEYS.tasks, CACHE_KEYS.projects]
-const PROJECT_DATA = [CACHE_KEYS.projects]
+const CATEGORY_DATA = [CACHE_KEYS.workspace, CACHE_KEYS.tasks, CACHE_KEYS.projects, CACHE_KEYS.projectChoices]
+const PROJECT_DATA = [CACHE_KEYS.projects, CACHE_KEYS.projectChoices]
+const DOCUMENT_DATA = [CACHE_KEYS.documents]
 const MARKETING_DATA = [CACHE_KEYS.marketingState, CACHE_KEYS.marketingContacts]
 
 /** Cache key for the full task list matching a set of filters. */
@@ -147,6 +150,32 @@ export const api = {
   /** Everything in one category, or all data when `categoryId` is null. */
   exportData: (categoryId: string | null) =>
     request<AppState>('GET', `/export?category=${segment(categoryId ?? 'all')}`),
+
+  /** Every task matching the filters, using the same cache key as the task list. */
+  loadAllTasks: (filters: TaskListFilters, force = false) =>
+    cachedRead(
+      taskListCacheKey(filters),
+      async () => {
+        const first = await api.listTasks(filters, 1)
+        const loaded = [...first.items]
+        const pageCount = Math.max(1, Math.ceil(first.total / TASK_PAGE_SIZE))
+        for (let pageNumber = 2; pageNumber <= pageCount; pageNumber += 1) {
+          const next = await api.listTasks(filters, pageNumber)
+          loaded.push(...next.items)
+        }
+        return loaded
+      },
+      force,
+    ),
+
+  backup: () =>
+    request<{
+      exportedAt: string
+      tasks: AppState
+      projects: ProjectExportState
+      marketing: MarketingExportState
+      files: DocumentContent[]
+    }>('GET', '/backup'),
 
   reorderCategories: (ids: string[]) =>
     afterWrite(request<Category[]>('POST', '/categories/reorder', { ids }), ...CATEGORY_DATA),
@@ -257,5 +286,27 @@ export const api = {
     remove: (id: string) =>
       afterWrite(request<void>('DELETE', `/projects/${segment(id)}`), ...PROJECT_DATA),
     exportData: () => request<ProjectExportState>('GET', '/projects/export'),
+    choices: (force = false) =>
+      cachedRead(CACHE_KEYS.projectChoices, () => request<ProjectChoice[]>('GET', '/projects/choices'), force),
+    setChoice: (input: { categoryId: string; projectId: string; reason: string }) =>
+      afterWrite(request<ProjectChoice>('PUT', '/projects/choices', input), CACHE_KEYS.projectChoices),
+    clearChoice: (categoryId: string) =>
+      afterWrite(
+        request<void>('DELETE', `/projects/choices?category=${segment(categoryId)}`),
+        CACHE_KEYS.projectChoices,
+      ),
+  },
+
+  files: {
+    list: (force = false) =>
+      cachedRead(CACHE_KEYS.documents, () => request<DocumentRecord[]>('GET', '/files'), force),
+    get: (id: string) => request<DocumentRecord>('GET', `/files/${segment(id)}`),
+    content: (id: string) => request<DocumentContent>('GET', `/files/${segment(id)}/content`),
+    create: (draft: DocumentDraft) =>
+      afterWrite(request<DocumentRecord>('POST', '/files', draft), ...DOCUMENT_DATA),
+    rename: (id: string, title: string) =>
+      afterWrite(request<DocumentRecord>('PATCH', `/files/${segment(id)}`, { title }), ...DOCUMENT_DATA),
+    remove: (id: string) =>
+      afterWrite(request<void>('DELETE', `/files/${segment(id)}`), ...DOCUMENT_DATA),
   },
 }

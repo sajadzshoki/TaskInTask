@@ -5,8 +5,10 @@ import '@fontsource/vazirmatn/700.css'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { FilesApp } from './FilesApp'
 import { MarketingApp } from './MarketingApp'
 import { ProjectsApp } from './ProjectsApp'
+import { TodayApp } from './TodayApp'
 import { SessionGate } from './components/SessionGate'
 import { getAppArea, type AppArea } from './routing'
 import './styles.css'
@@ -22,6 +24,8 @@ function AppShell() {
 
   if (area === 'marketing') return <MarketingApp />
   if (area === 'projects') return <ProjectsApp />
+  if (area === 'today') return <TodayApp />
+  if (area === 'files') return <FilesApp />
   return <App />
 }
 

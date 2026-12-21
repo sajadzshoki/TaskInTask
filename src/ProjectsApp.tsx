@@ -1,33 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Project, ProjectDraft, ProjectStatus } from '../shared/projects'
+import type { Project, ProjectChoice, ProjectDraft, ProjectStatus } from '../shared/projects'
 import { api } from './api'
 import { CACHE_KEYS, peekCache, writeCache } from './dataCache'
 import type { Category, WorkspaceState } from './types'
 import { pickCategoryColor } from './categoryColors'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
-import { getHashCategory, getProjectId, marketingHref, projectHref, projectsHref, replaceHashCategory, tasksHref } from './routing'
+import { getHashCategory, getProjectId, projectHref, projectsHref, replaceHashCategory } from './routing'
 import { downloadFile } from './exportFiles'
 import { toPersianDigits } from './taskUtils'
 import { PROJECT_STATUS_OPTIONS } from './projectLabels'
 import { CategoryBar } from './components/CategoryBar'
 import { CategoryManagerModal } from './components/CategoryManagerModal'
 import { EmptyState } from './components/EmptyState'
+import { PageHeader } from './components/PageHeader'
 import { ProjectCard } from './components/ProjectCard'
 import { ProjectDetail } from './components/ProjectDetail'
 import { ProjectFormModal } from './components/ProjectFormModal'
 import { SearchBar } from './components/SearchBar'
 import { TaskListSkeleton } from './components/TaskListSkeleton'
-import {
-  DownloadIcon,
-  LogoutIcon,
-  MoonIcon,
-  PlusIcon,
-  RefreshIcon,
-  SpinnerIcon,
-  SunIcon,
-  XIcon,
-} from './components/icons'
+import { DownloadIcon, PlusIcon, XIcon } from './components/icons'
 
 type LoadStatus = 'loading' | 'ready' | 'error'
 
@@ -54,16 +46,17 @@ export function ProjectsApp() {
 
   const cachedProjects = peekCache<Project[]>(CACHE_KEYS.projects)
   const cachedWorkspace = peekCache<WorkspaceState>(CACHE_KEYS.workspace)
+  const cachedChoices = peekCache<ProjectChoice[]>(CACHE_KEYS.projectChoices)
   const [status, setStatus] = useState<LoadStatus>(
-    cachedProjects && cachedWorkspace ? 'ready' : 'loading',
+    cachedProjects && cachedWorkspace && cachedChoices ? 'ready' : 'loading',
   )
+  const [choices, setChoices] = useState<ProjectChoice[]>(cachedChoices ?? [])
   const [projects, setProjects] = useState<Project[]>(cachedProjects ?? [])
   const [categories, setCategories] = useState<Category[]>(cachedWorkspace?.categories ?? [])
   const [taskCounts, setTaskCounts] = useState<Record<string, number>>(
     cachedWorkspace?.stats.byCategory ?? {},
   )
   const [refreshing, setRefreshing] = useState(false)
-  const [loggingOut, setLoggingOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<ProjectStatus | null>(null)
@@ -80,13 +73,15 @@ export function ProjectsApp() {
 
   const load = useCallback(async (force = false): Promise<boolean> => {
     try {
-      const [projectList, workspace] = await Promise.all([
+      const [projectList, workspace, choiceList] = await Promise.all([
         api.projects.list(null, force),
         api.loadState(force),
+        api.projects.choices(force),
       ])
       setProjects(projectList)
       setCategories(workspace.categories)
       setTaskCounts(workspace.stats.byCategory)
+      setChoices(choiceList)
       return true
     } catch {
       return false
@@ -291,17 +286,37 @@ export function ProjectsApp() {
     }
   }
 
-  const handleLogout = async () => {
-    if (loggingOut) return
-    setLoggingOut(true)
+  const activeCategory = categories.find((category) => category.id === categoryFilter) ?? null
+
+  const isChosen = (project: Project) =>
+    choices.some(
+      (choice) =>
+        choice.projectId === project.id &&
+        (categoryFilter ? choice.categoryId === categoryFilter : project.categoryIds.includes(choice.categoryId)),
+    )
+
+  const chooseVersion = async (categoryId: string, reason: string): Promise<boolean> => {
+    if (!detail) return false
     try {
-      await logout()
-    } finally {
-      setLoggingOut(false)
+      const saved = await api.projects.setChoice({ categoryId, projectId: detail.id, reason })
+      setChoices((current) => [...current.filter((item) => item.categoryId !== categoryId), saved])
+      return true
+    } catch {
+      setError('انتخاب نسخه انجام نشد. دوباره تلاش کن.')
+      return false
     }
   }
 
-  const activeCategory = categories.find((category) => category.id === categoryFilter) ?? null
+  const clearVersion = async (categoryId: string): Promise<boolean> => {
+    try {
+      await api.projects.clearChoice(categoryId)
+      setChoices((current) => current.filter((item) => item.categoryId !== categoryId))
+      return true
+    } catch {
+      setError('لغو انتخاب انجام نشد. دوباره تلاش کن.')
+      return false
+    }
+  }
 
   const renderList = () => {
     if (status === 'loading') return <TaskListSkeleton />
@@ -349,7 +364,7 @@ export function ProjectsApp() {
     return (
       <ul className="project-grid">
         {visible.map((project) => (
-          <ProjectCard key={project.id} project={project} categories={categories} />
+          <ProjectCard key={project.id} project={project} categories={categories} chosen={isChosen(project)} />
         ))}
       </ul>
     )
@@ -372,6 +387,10 @@ export function ProjectsApp() {
         project={detail}
         categories={categories}
         related={projects}
+        choices={choices}
+        activeCategoryId={categoryFilter}
+        onChoose={chooseVersion}
+        onClearChoice={clearVersion}
         onEdit={() => setForm({ project: detail })}
         onDelete={() => deleteProject(detail.id)}
       />
@@ -380,55 +399,15 @@ export function ProjectsApp() {
 
   return (
     <div className="app projects-app">
-      <header className="site-nav">
-        <div className="site-nav-inner">
-          <div className="site-nav-brand">
-            <h1 className="site-nav-title">پروژه‌ها</h1>
-            <nav className="site-nav-links" aria-label="بخش‌ها">
-              <a href={tasksHref()} className="site-nav-link">
-                تسک‌ها
-              </a>
-              <a href={projectsHref()} className="site-nav-link is-active" aria-current="page">
-                پروژه‌ها
-              </a>
-              <a href={marketingHref()} className="site-nav-link">
-                مارکتینگ
-              </a>
-            </nav>
-          </div>
-          <div className="site-nav-actions">
-            <button
-              type="button"
-              className={`icon-button${refreshing ? ' is-spinning' : ''}`}
-              onClick={() => void refresh()}
-              disabled={refreshing || loggingOut}
-              aria-label="بارگذاری دوباره اطلاعات"
-              title="بارگذاری دوباره اطلاعات"
-            >
-              <RefreshIcon />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={toggleTheme}
-              disabled={loggingOut}
-              aria-label={theme === 'dark' ? 'تغییر به حالت روشن' : 'تغییر به حالت تاریک'}
-            >
-              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            </button>
-            <button
-              type="button"
-              className="button button-secondary button-small site-nav-logout"
-              onClick={() => void handleLogout()}
-              disabled={loggingOut}
-              aria-label="خروج"
-            >
-              {loggingOut ? <SpinnerIcon size={14} /> : <LogoutIcon size={14} />}
-              <span className="site-nav-logout-label">{loggingOut ? 'در حال خروج…' : 'خروج'}</span>
-            </button>
-          </div>
-        </div>
-      </header>
+      <PageHeader
+        title="پروژه‌ها"
+        area="projects"
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onRefresh={() => void refresh()}
+        refreshing={refreshing}
+        onLogout={logout}
+      />
 
       <main className="app-main">
         {status === 'ready' && (
@@ -578,6 +557,7 @@ export function ProjectsApp() {
               await api.deleteCategory(id)
               setCategories((prev) => prev.filter((category) => category.id !== id))
               setProjects(await api.projects.list(null, true))
+              setChoices(await api.projects.choices(true))
             })
           }
         />

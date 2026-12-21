@@ -73,6 +73,17 @@ export interface ProjectDraft {
   cover: string
 }
 
+export const MAX_PROJECT_CHOICE_REASON_LENGTH = 500
+
+/** The implementation chosen for one category. */
+export interface ProjectChoice {
+  categoryId: string
+  projectId: string
+  reason: string
+  updatedAt: string
+}
+
 export interface ProjectExportState {
   projects: Project[]
+  choices: ProjectChoice[]
 }

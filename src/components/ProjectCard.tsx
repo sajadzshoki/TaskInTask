@@ -9,9 +9,10 @@ import { toPersianDigits } from '../taskUtils'
 interface ProjectCardProps {
   project: Project
   categories: Category[]
+  chosen?: boolean
 }
 
-export function ProjectCard({ project, categories }: ProjectCardProps) {
+export function ProjectCard({ project, categories, chosen = false }: ProjectCardProps) {
   const linked = project.categoryIds
     .map((id) => categories.find((category) => category.id === id))
     .filter((category): category is Category => category !== undefined)
@@ -29,6 +30,7 @@ export function ProjectCard({ project, categories }: ProjectCardProps) {
           <div className="project-card-title-row">
             <h3 className="project-card-title">{project.name}</h3>
             {project.versionLabel && <span className="project-version">{project.versionLabel}</span>}
+            {chosen && <span className="project-chosen">نسخه انتخاب‌شده</span>}
           </div>
           {project.description && <p className="project-card-description">{project.description}</p>}
           {project.agents.length > 0 && (

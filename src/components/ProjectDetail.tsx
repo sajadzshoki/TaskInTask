@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
-import type { Project } from '../../shared/projects'
+import type { Project, ProjectChoice } from '../../shared/projects'
 import type { Category } from '../types'
 import { formatPersianDay } from './PersianDatePicker'
 import { ProjectCover } from './ProjectCover'
@@ -19,6 +19,10 @@ interface ProjectDetailProps {
   project: Project
   categories: Category[]
   related: Project[]
+  choices: ProjectChoice[]
+  activeCategoryId: string | null
+  onChoose: (categoryId: string, reason: string) => Promise<boolean>
+  onClearChoice: (categoryId: string) => Promise<boolean>
   onEdit: () => void
   onDelete: () => Promise<boolean>
 }
@@ -53,7 +57,32 @@ function InfoItem({ label, value, ltr = false }: { label: string; value: string;
   )
 }
 
-export function ProjectDetail({ project, categories, related, onEdit, onDelete }: ProjectDetailProps) {
+export function ProjectDetail({
+  project,
+  categories,
+  related,
+  choices,
+  activeCategoryId,
+  onChoose,
+  onClearChoice,
+  onEdit,
+  onDelete,
+}: ProjectDetailProps) {
+  const choiceCategories = (
+    activeCategoryId && project.categoryIds.includes(activeCategoryId)
+      ? [activeCategoryId]
+      : project.categoryIds
+  )
+    .map((id) => categories.find((category) => category.id === id))
+    .filter((category): category is Category => category !== undefined)
+  const [reasonByCategory, setReasonByCategory] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {}
+    for (const choice of choices) {
+      if (choice.projectId === project.id) initial[choice.categoryId] = choice.reason
+    }
+    return initial
+  })
+  const [choiceBusy, setChoiceBusy] = useState<string | null>(null)
   const [showEnv, setShowEnv] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -132,6 +161,9 @@ export function ProjectDetail({ project, categories, related, onEdit, onDelete }
           <div className="project-detail-badges">
             <ProjectStatusBadge status={project.status} />
             {project.versionLabel && <span className="project-version">{project.versionLabel}</span>}
+            {choices.some((choice) => choice.projectId === project.id) && (
+              <span className="project-chosen">نسخه انتخاب‌شده</span>
+            )}
           </div>
           <h1>{project.name}</h1>
           {project.agents.length > 0 && (
@@ -171,6 +203,68 @@ export function ProjectDetail({ project, categories, related, onEdit, onDelete }
 
       <div className="project-detail-grid">
         <div className="project-detail-main">
+          {choiceCategories.length > 0 && (
+            <Section title="نسخه انتخاب‌شده">
+              <div className="project-choice-list">
+                {choiceCategories.map((category) => {
+                  const choice = choices.find((item) => item.categoryId === category.id)
+                  const chosenHere = choice?.projectId === project.id
+                  return (
+                    <div key={category.id} className="project-choice">
+                      <p className="project-choice-category">{category.name}</p>
+                      {chosenHere && choice?.reason && <p className="project-text">{choice.reason}</p>}
+                      {choice && !chosenHere && (
+                        <p className="project-muted">نسخه انتخاب‌شده این دسته پروژه دیگری است.</p>
+                      )}
+                      <label className="project-choice-reason">
+                        دلیل انتخاب
+                        <input
+                          type="text"
+                          value={reasonByCategory[category.id] ?? ''}
+                          maxLength={500}
+                          onChange={(event) =>
+                            setReasonByCategory((current) => ({
+                              ...current,
+                              [category.id]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <div className="project-choice-actions">
+                        <button
+                          type="button"
+                          className="button button-primary button-small"
+                          disabled={choiceBusy !== null}
+                          onClick={() => {
+                            setChoiceBusy(category.id)
+                            void onChoose(category.id, reasonByCategory[category.id] ?? '').finally(() =>
+                              setChoiceBusy(null),
+                            )
+                          }}
+                        >
+                          {chosenHere ? 'به‌روزرسانی دلیل' : 'این نسخه را انتخاب کن'}
+                        </button>
+                        {chosenHere && (
+                          <button
+                            type="button"
+                            className="button button-secondary button-small"
+                            disabled={choiceBusy !== null}
+                            onClick={() => {
+                              setChoiceBusy(category.id)
+                              void onClearChoice(category.id).finally(() => setChoiceBusy(null))
+                            }}
+                          >
+                            لغو انتخاب
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </Section>
+          )}
+
           {project.description && (
             <Section title="توضیحات">
               <p className="project-text">{project.description}</p>
@@ -246,6 +340,12 @@ export function ProjectDetail({ project, categories, related, onEdit, onDelete }
                     <a href={`#/projects/${encodeURIComponent(item.id)}`}>
                       <span className="project-sibling-name">{item.name}</span>
                       {item.versionLabel && <span className="project-version">{item.versionLabel}</span>}
+                      {choices.some(
+                        (choice) =>
+                          choice.projectId === item.id &&
+                          item.categoryIds.includes(choice.categoryId) &&
+                          project.categoryIds.includes(choice.categoryId),
+                      ) && <span className="project-chosen">نسخه انتخاب‌شده</span>}
                       {item.agents.map((agent) => (
                         <span key={agent} className="project-agent" dir="ltr">
                           {agent}

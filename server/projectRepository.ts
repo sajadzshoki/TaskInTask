@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { InStatement } from '@libsql/client/web'
 import type {
   Project,
+  ProjectChoice,
   ProjectDraft,
   ProjectExportState,
   ProjectLink,
@@ -162,7 +163,89 @@ export async function getProject(userId: string, id: string): Promise<Project> {
 }
 
 export async function exportProjects(userId: string): Promise<ProjectExportState> {
-  return { projects: await listProjects(userId, null) }
+  return { projects: await listProjects(userId, null), choices: await listProjectChoices(userId) }
+}
+
+export async function listProjectChoices(userId: string): Promise<ProjectChoice[]> {
+  const db = await database()
+  const result = await db.execute({
+    sql: `SELECT category_id, project_id, reason, updated_at
+          FROM project_choices
+          WHERE user_id = ?
+          ORDER BY category_id ASC`,
+    args: [userId],
+  })
+  return result.rows.map((row) => ({
+    categoryId: String(row.category_id),
+    projectId: String(row.project_id),
+    reason: String(row.reason ?? ''),
+    updatedAt: String(row.updated_at),
+  }))
+}
+
+export async function setProjectChoice(
+  userId: string,
+  categoryId: string,
+  projectId: string,
+  reason: string,
+): Promise<ProjectChoice> {
+  const db = await database()
+  const category = await db.execute({
+    sql: 'SELECT id FROM categories WHERE id = ? AND user_id = ?',
+    args: [categoryId, userId],
+  })
+  if (category.rows.length === 0) throw new ApiError(400, 'unknown_category')
+
+  const project = await db.execute({
+    sql: 'SELECT id FROM projects WHERE id = ? AND user_id = ?',
+    args: [projectId, userId],
+  })
+  if (project.rows.length === 0) throw notFound()
+
+  const link = await db.execute({
+    sql: 'SELECT 1 FROM project_categories WHERE project_id = ? AND category_id = ?',
+    args: [projectId, categoryId],
+  })
+  if (link.rows.length === 0) throw new ApiError(400, 'project_not_in_category')
+
+  const updatedAt = now()
+  await db.execute({
+    sql: `INSERT INTO project_choices (category_id, project_id, user_id, reason, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(category_id) DO UPDATE SET
+            project_id = excluded.project_id,
+            user_id = excluded.user_id,
+            reason = excluded.reason,
+            updated_at = excluded.updated_at`,
+    args: [categoryId, projectId, userId, reason, updatedAt],
+  })
+  return { categoryId, projectId, reason, updatedAt }
+}
+
+export async function clearProjectChoice(userId: string, categoryId: string): Promise<void> {
+  const db = await database()
+  const category = await db.execute({
+    sql: 'SELECT id FROM categories WHERE id = ? AND user_id = ?',
+    args: [categoryId, userId],
+  })
+  if (category.rows.length === 0) throw new ApiError(400, 'unknown_category')
+  await db.execute({
+    sql: 'DELETE FROM project_choices WHERE category_id = ? AND user_id = ?',
+    args: [categoryId, userId],
+  })
+}
+
+/** Drops choices that point at this project for categories it no longer belongs to. */
+async function dropStaleChoices(userId: string, projectId: string): Promise<void> {
+  const db = await database()
+  await db.execute({
+    sql: `DELETE FROM project_choices
+          WHERE user_id = ? AND project_id = ?
+            AND category_id NOT IN (
+              SELECT category_id FROM project_categories WHERE project_id = ?
+            )`,
+    args: [userId, projectId, projectId],
+  })
 }
 
 async function assertCategoriesOwned(userId: string, categoryIds: string[]): Promise<void> {
@@ -293,6 +376,7 @@ export async function updateProject(userId: string, id: string, patch: ProjectPa
 
   const db = await database()
   await db.batch(statements, 'write')
+  if (patch.categoryIds !== undefined) await dropStaleChoices(userId, id)
   return getProject(userId, id)
 }
 
@@ -304,6 +388,7 @@ export async function deleteProject(userId: string, id: string): Promise<void> {
       { sql: 'DELETE FROM project_links WHERE project_id = ?', args: [id] },
       { sql: 'DELETE FROM project_categories WHERE project_id = ?', args: [id] },
       { sql: 'DELETE FROM project_covers WHERE project_id = ?', args: [id] },
+      { sql: 'DELETE FROM project_choices WHERE project_id = ? AND user_id = ?', args: [id, userId] },
       { sql: 'DELETE FROM projects WHERE id = ? AND user_id = ?', args: [id, userId] },
     ],
     'write',

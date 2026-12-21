@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Theme } from '../storage'
-import { marketingHref, projectsHref, tasksHref } from '../routing'
+import { BackupButton } from './BackupButton'
 import { LogoutIcon, MoonIcon, RefreshIcon, SpinnerIcon, SunIcon } from './icons'
+import { SiteNavLinks } from './SiteNavLinks'
 
 interface MarketingHeaderProps {
   theme: Theme
@@ -35,20 +36,11 @@ export function MarketingHeader({
       <div className="site-nav-inner">
         <div className="site-nav-brand">
           <h1 className="site-nav-title">مارکتینگ</h1>
-          <nav className="site-nav-links" aria-label="بخش‌ها">
-            <a href={tasksHref()} className="site-nav-link">
-              تسک‌ها
-            </a>
-            <a href={projectsHref()} className="site-nav-link">
-              پروژه‌ها
-            </a>
-            <a href={marketingHref()} className="site-nav-link is-active" aria-current="page">
-              مارکتینگ
-            </a>
-          </nav>
+          <SiteNavLinks current="marketing" />
         </div>
 
         <div className="site-nav-actions">
+          <BackupButton disabled={loggingOut} />
           <button
             type="button"
             className={`icon-button${refreshing ? ' is-spinning' : ''}`}
