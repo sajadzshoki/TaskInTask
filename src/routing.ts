@@ -47,8 +47,18 @@ export function getHashCategory(hash = window.location.hash): string | null {
   return value && ID_PATTERN.test(value) ? value : null
 }
 
-export function tasksHref(categoryId?: string | null): string {
-  return categoryId ? `#/?category=${encodeURIComponent(categoryId)}` : '#/'
+/** Task to open from the address, e.g. `#/?task=<id>`. */
+export function getHashTask(hash = window.location.hash): string | null {
+  const value = splitHash(hash).query.get('task')
+  return value && ID_PATTERN.test(value) ? value : null
+}
+
+export function tasksHref(categoryId?: string | null, taskId?: string | null): string {
+  const params = new URLSearchParams()
+  if (categoryId) params.set('category', categoryId)
+  if (taskId && ID_PATTERN.test(taskId)) params.set('task', taskId)
+  const query = params.toString()
+  return query ? `#/?${query}` : '#/'
 }
 
 export function todayHref(): string {

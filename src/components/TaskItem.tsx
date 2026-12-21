@@ -110,7 +110,7 @@ export function TaskItem({
   const actionsLocked = busy === 'delete' || busy === 'favorite'
 
   return (
-    <li className={classes.join(' ')} onClick={handleCardClick} aria-busy={busy !== null}>
+    <li id={`task-${task.id}`} className={classes.join(' ')} onClick={handleCardClick} aria-busy={busy !== null}>
       <div className="task-main">
         <div className="task-content">
           <div className="task-head">

@@ -445,10 +445,10 @@ export function ProjectsApp() {
                   className="button button-secondary"
                   onClick={() => void exportBackup()}
                   disabled={exporting || projects.length === 0}
-                  title="دریافت نسخه پشتیبان پروژه‌ها"
+                  title="دریافت بکاپ پروژه‌ها"
                 >
                   <DownloadIcon size={16} />
-                  <span>{exporting ? 'در حال آماده‌سازی…' : 'پشتیبان JSON'}</span>
+                  <span>{exporting ? 'در حال آماده‌سازی…' : 'بکاپ JSON'}</span>
                 </button>
                 <button type="button" className="button button-primary" onClick={() => setForm({ project: null })}>
                   <PlusIcon size={16} />

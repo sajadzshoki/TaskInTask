@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import type { Task, TaskDraft, TaskStatus } from './types'
 import { TASK_PAGE_SIZE } from './types'
@@ -22,7 +22,7 @@ import { TaskListSkeleton } from './components/TaskListSkeleton'
 import { Pagination } from './components/Pagination'
 import { EmptyState } from './components/EmptyState'
 import { PlusIcon, XIcon } from './components/icons'
-import { getHashCategory, projectHref, replaceHashCategory } from './routing'
+import { getHashCategory, getHashTask, projectHref, replaceHashCategory } from './routing'
 import type { Project } from '../shared/projects'
 
 const NO_STATUS_COUNTS: Record<TaskStatus, number> = {
@@ -75,6 +75,7 @@ export default function App() {
   }, [searchText, filters.query, setFilters])
 
   const [linkedProjects, setLinkedProjects] = useState<Project[]>([])
+  const focusedTask = useRef<string | null>(null)
 
   // Open the category named in the address, e.g. when coming from a project page.
   useEffect(() => {
@@ -164,6 +165,39 @@ export default function App() {
       }
       return next
     })
+
+  // Coming from Today: land on that task's page, open it, and scroll it into view.
+  useEffect(() => {
+    const taskId = getHashTask()
+    if (!taskId) {
+      focusedTask.current = null
+      return
+    }
+    if (listStatus !== 'ready' || focusedTask.current === taskId) return
+    const index = filteredTasks.findIndex((task) => task.id === taskId)
+    if (index < 0) return
+    const nextPage = Math.floor(index / TASK_PAGE_SIZE) + 1
+    if (safePage !== nextPage) {
+      setPage(nextPage)
+      return
+    }
+    if (!visibleTasks.some((task) => task.id === taskId)) return
+    focusedTask.current = taskId
+    setExpandedIds((prev) => {
+      if (prev.has(taskId)) return prev
+      const next = new Set(prev)
+      next.add(taskId)
+      return next
+    })
+    const timer = window.setTimeout(() => {
+      const node = document.getElementById(`task-${taskId}`)
+      if (!node) return
+      node.classList.add('is-targeted')
+      node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      window.setTimeout(() => node.classList.remove('is-targeted'), 2200)
+    }, 40)
+    return () => window.clearTimeout(timer)
+  }, [filteredTasks, listStatus, safePage, setPage, visibleTasks])
 
   const handleCompletionViewChange = (next: CompletionView) => {
     setCompletionView(next)

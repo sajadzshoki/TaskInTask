@@ -51,7 +51,7 @@ export function MarketingExportMenu({ busy, onExport }: MarketingExportMenuProps
           <p className="export-menu-scope">همه‌ی مخاطبین مارکتینگ</p>
           <button type="button" className="export-menu-item" onClick={() => choose('json')}>
             <span className="export-menu-name">JSON</span>
-            <span className="export-menu-hint">پشتیبان کامل داده‌ها</span>
+            <span className="export-menu-hint">بکاپ کامل داده‌ها</span>
           </button>
           <button type="button" className="export-menu-item" onClick={() => choose('xlsx')}>
             <span className="export-menu-name">Excel (.xlsx)</span>

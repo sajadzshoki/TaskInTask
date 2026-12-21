@@ -20,7 +20,7 @@ export function BackupButton({ disabled = false }: { disabled?: boolean }) {
       )
     } catch (caught) {
       const tooLarge = caught instanceof ApiError && caught.code === 'backup_too_large'
-      setError(tooLarge ? 'پشتیبان کامل برای یک فایل خیلی بزرگ است.' : 'پشتیبان ساخته نشد.')
+      setError(tooLarge ? 'بکاپ کامل برای یک فایل خیلی بزرگ است.' : 'بکاپ ساخته نشد.')
     } finally {
       setBusy(false)
     }
@@ -34,10 +34,10 @@ export function BackupButton({ disabled = false }: { disabled?: boolean }) {
         onClick={() => void download()}
         disabled={disabled || busy}
         aria-busy={busy}
-        title="دانلود پشتیبان کامل حساب"
+        title="دانلود بکاپ کامل حساب"
       >
         {busy ? <SpinnerIcon size={14} /> : <DownloadIcon size={14} />}
-        <span className="backup-action-label">{busy ? 'در حال آماده‌سازی…' : 'پشتیبان کامل'}</span>
+        <span className="backup-action-label">{busy ? 'در حال آماده‌سازی…' : 'بکاپ کامل'}</span>
       </button>
       {error && (
         <span className="backup-action-error" role="alert">

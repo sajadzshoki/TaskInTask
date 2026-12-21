@@ -9,6 +9,7 @@ import { FilesApp } from './FilesApp'
 import { MarketingApp } from './MarketingApp'
 import { ProjectsApp } from './ProjectsApp'
 import { TodayApp } from './TodayApp'
+import { AppFooter } from './components/AppFooter'
 import { SessionGate } from './components/SessionGate'
 import { getAppArea, type AppArea } from './routing'
 import './styles.css'
@@ -22,11 +23,25 @@ function AppShell() {
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
-  if (area === 'marketing') return <MarketingApp />
-  if (area === 'projects') return <ProjectsApp />
-  if (area === 'today') return <TodayApp />
-  if (area === 'files') return <FilesApp />
-  return <App />
+  const page =
+    area === 'marketing' ? (
+      <MarketingApp />
+    ) : area === 'projects' ? (
+      <ProjectsApp />
+    ) : area === 'today' ? (
+      <TodayApp />
+    ) : area === 'files' ? (
+      <FilesApp />
+    ) : (
+      <App />
+    )
+
+  return (
+    <>
+      {page}
+      <AppFooter />
+    </>
+  )
 }
 
 createRoot(document.getElementById('root')!).render(
