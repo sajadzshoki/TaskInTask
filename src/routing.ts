@@ -73,6 +73,30 @@ export function projectsHref(categoryId?: string | null): string {
   return categoryId ? `${PROJECTS_HASH}?category=${encodeURIComponent(categoryId)}` : PROJECTS_HASH
 }
 
+/** Open the new-project form, optionally preselecting a category. */
+export function projectsNewHref(categoryId?: string | null): string {
+  const params = new URLSearchParams()
+  if (categoryId) params.set('category', categoryId)
+  params.set('new', '1')
+  return `${PROJECTS_HASH}?${params.toString()}`
+}
+
+/** True when the address asks to open the new-project form, e.g. `#/projects?new=1`. */
+export function getHashNewProject(hash = window.location.hash): boolean {
+  return splitHash(hash).query.get('new') === '1'
+}
+
+/** Drops `new=1` from the current address without adding a history entry. */
+export function clearHashNewProject(): void {
+  const { path, query } = splitHash(window.location.hash)
+  if (query.get('new') !== '1') return
+  query.delete('new')
+  const nextQuery = query.toString()
+  const next = nextQuery ? `#${path}?${nextQuery}` : `#${path || '/projects'}`
+  if (window.location.hash === next) return
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${next}`)
+}
+
 export function projectHref(id: string): string {
   return `${PROJECTS_HASH}/${encodeURIComponent(id)}`
 }

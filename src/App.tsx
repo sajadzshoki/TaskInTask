@@ -22,7 +22,7 @@ import { TaskListSkeleton } from './components/TaskListSkeleton'
 import { Pagination } from './components/Pagination'
 import { EmptyState } from './components/EmptyState'
 import { PlusIcon, XIcon } from './components/icons'
-import { getHashCategory, getHashTask, projectHref, replaceHashCategory } from './routing'
+import { getHashCategory, getHashTask, projectHref, projectsNewHref, replaceHashCategory } from './routing'
 import type { Project } from '../shared/projects'
 
 const NO_STATUS_COUNTS: Record<TaskStatus, number> = {
@@ -74,7 +74,7 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [searchText, filters.query, setFilters])
 
-  const [linkedProjects, setLinkedProjects] = useState<Project[]>([])
+  const [linkedProjects, setLinkedProjects] = useState<Project[] | null>(null)
   const focusedTask = useRef<string | null>(null)
 
   // Open the category named in the address, e.g. when coming from a project page.
@@ -95,17 +95,18 @@ export default function App() {
   useEffect(() => {
     const categoryId = filters.categoryId
     if (!categoryId) {
-      setLinkedProjects([])
+      setLinkedProjects(null)
       return
     }
     let cancelled = false
+    setLinkedProjects(null)
     api.projects
       .list(categoryId)
       .then((items) => {
         if (!cancelled) setLinkedProjects(items)
       })
       .catch(() => {
-        if (!cancelled) setLinkedProjects([])
+        if (!cancelled) setLinkedProjects(null)
       })
     return () => {
       cancelled = true
@@ -383,7 +384,7 @@ export default function App() {
             </>
           )}
 
-          {status === 'ready' && activeCategory && linkedProjects.length > 0 && (
+          {status === 'ready' && activeCategory && linkedProjects && linkedProjects.length > 0 && (
             <div className="task-project-links">
               <span className="task-project-links-label">
                 {linkedProjects.length === 1 ? 'پروژه این دسته:' : 'پروژه‌های این دسته:'}
@@ -399,6 +400,16 @@ export default function App() {
                   )}
                 </a>
               ))}
+            </div>
+          )}
+
+          {status === 'ready' && activeCategory && linkedProjects && linkedProjects.length === 0 && (
+            <div className="task-project-links task-project-missing">
+              <span className="task-project-links-label">این دسته هنوز پروژه ندارد.</span>
+              <a className="button button-secondary button-small" href={projectsNewHref(activeCategory.id)}>
+                <PlusIcon size={14} />
+                افزودن پروژه برای این دسته
+              </a>
             </div>
           )}
 

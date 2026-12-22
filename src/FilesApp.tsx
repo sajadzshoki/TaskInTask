@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TITLE_LENGTH, type DocumentRecord } from '../shared/documents'
 import { api, ApiError } from './api'
 import { CACHE_KEYS, peekCache } from './dataCache'
@@ -14,7 +14,7 @@ import { TaskListSkeleton } from './components/TaskListSkeleton'
 import { DocumentCard } from './components/DocumentCard'
 import { DocumentDetail } from './components/DocumentDetail'
 import { forgetDocumentContent, rememberDocumentTitle } from './documentContentCache'
-import { PlusIcon } from './components/icons'
+import { PlusIcon, UploadIcon } from './components/icons'
 
 type LoadStatus = 'loading' | 'ready' | 'error'
 type FileKindFilter = 'all' | ReturnType<typeof documentKind>
@@ -56,6 +56,9 @@ export function FilesApp() {
   const [uploading, setUploading] = useState(false)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async (force = false): Promise<boolean> => {
     try {
@@ -112,6 +115,51 @@ export function FilesApp() {
       setError(`حجم فایل باید کمتر از ${Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))} مگابایت باشد.`)
     }
   }
+
+  const hasDraggedFiles = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes('Files')
+
+  const onDragEnter = (event: DragEvent) => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    dragDepth.current += 1
+    setDragging(true)
+  }
+
+  const onDragOver = (event: DragEvent) => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  const onDragLeave = (event: DragEvent) => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragging(false)
+  }
+
+  const onDrop = (event: DragEvent) => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    dragDepth.current = 0
+    setDragging(false)
+    pickFile(event.dataTransfer.files[0])
+  }
+
+  useEffect(() => {
+    if (fileId) return
+    const preventBrowserOpen = (event: Event) => {
+      const dragEvent = event as unknown as DragEvent
+      if (Array.from(dragEvent.dataTransfer?.types ?? []).includes('Files')) event.preventDefault()
+    }
+    window.addEventListener('dragover', preventBrowserOpen)
+    window.addEventListener('drop', preventBrowserOpen)
+    return () => {
+      window.removeEventListener('dragover', preventBrowserOpen)
+      window.removeEventListener('drop', preventBrowserOpen)
+    }
+  }, [fileId])
 
   const upload = async () => {
     if (!pendingFile || uploading) return
@@ -175,7 +223,40 @@ export function FilesApp() {
               }}
             />
           ) : (
-            <>
+            <div
+              className="file-page"
+              onDragEnter={onDragEnter}
+              onDragOver={onDragOver}
+              onDragLeave={onDragLeave}
+              onDrop={onDrop}
+            >
+              <label
+                className={`file-dropzone${dragging ? ' is-dragging' : ''}`}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    fileInputRef.current?.click()
+                  }
+                }}
+              >
+                <span className="file-dropzone-icon" aria-hidden="true">
+                  <UploadIcon size={20} />
+                </span>
+                <p className="file-dropzone-title">
+                  {dragging ? 'فایل را اینجا رها کن' : 'فایل را بکش و اینجا رها کن'}
+                </p>
+                <p className="file-dropzone-hint">یا کلیک کن و از سیستم انتخابش کن. Markdown، تصویر، PDF و بقیه فایل‌ها.</p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  onChange={(event) => {
+                    pickFile(event.target.files?.[0])
+                    event.target.value = ''
+                  }}
+                />
+              </label>
+
               <div className="toolbar">
                 <SearchBar value={search} onChange={setSearch} placeholder="جستجوی اسناد..." label="جستجوی اسناد" />
                 <label className="button button-primary file-upload-button">
@@ -257,7 +338,7 @@ export function FilesApp() {
                 </EmptyState>
               )}
               {status === 'ready' && documents.length === 0 && !pendingFile && (
-                <EmptyState title="هنوز سندی آپلود نکردی" message="فایل Markdown، تصویر، PDF یا هر فایل دیگری را اینجا نگه دار." />
+                <EmptyState title="هنوز سندی آپلود نکردی" message="فایل را بالای صفحه بکش و رها کن، یا از دکمه آپلود انتخابش کن." />
               )}
               {status === 'ready' && documents.length > 0 && visible.length === 0 && (
                 <EmptyState
@@ -272,7 +353,7 @@ export function FilesApp() {
                   ))}
                 </ul>
               )}
-            </>
+            </div>
           )}
         </div>
       </main>

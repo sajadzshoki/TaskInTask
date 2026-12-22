@@ -3314,15 +3314,15 @@ textarea:focus-visible {
   gap: 16px;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 700px) {
   .project-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1100px) {
   .project-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -3743,7 +3743,56 @@ textarea:focus-visible {
 /* Form */
 
 .project-form-modal {
-  max-width: 720px;
+  max-width: 760px;
+  max-height: min(88vh, 920px);
+}
+
+.project-form-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.project-form-modal .status-options {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.project-form-modal .project-status-option {
+  padding: 0;
+  opacity: 0.72;
+}
+
+.project-form-modal .project-status-option.is-active {
+  opacity: 1;
+}
+
+.project-form-modal .date-picker,
+.project-form-modal .date-picker-trigger {
+  width: 100%;
+  min-width: 0;
+}
+
+.project-form-modal .date-picker-trigger {
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 8px 10px;
+}
+
+.project-form-modal .project-inline-add input {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.project-form-modal .project-link-row input {
+  min-height: 40px;
+}
+
+@media (max-width: 560px) {
+  .project-form-modal {
+    max-width: none;
+    max-height: min(92dvh, 100%);
+  }
 }
 
 .project-form-grid {
@@ -3974,6 +4023,10 @@ textarea:focus-visible {
 
 .task-project-link:hover {
   border-color: var(--accent);
+}
+
+.task-project-missing .button {
+  margin-inline-start: auto;
 }
 
 @media (max-width: 600px) {
@@ -4559,18 +4612,18 @@ textarea:focus-visible {
   font-weight: 700;
 }
 
-.project-choice-list,
-.project-choice {
+.project-version-choice-list,
+.project-version-choice {
   display: grid;
   gap: 8px;
 }
 
-.project-choice {
+.project-version-choice {
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
 
-.project-choice:first-child {
+.project-version-choice:first-child {
   border-top: 0;
   padding-top: 0;
 }
@@ -4624,6 +4677,66 @@ textarea:focus-visible {
 
 .file-upload-button {
   cursor: pointer;
+}
+
+.file-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 22px 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface));
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.file-dropzone:hover,
+.file-dropzone:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.file-dropzone.is-dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.file-dropzone-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.file-dropzone-title {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.file-dropzone-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.file-dropzone input {
+  display: none;
 }
 
 .file-upload-form,

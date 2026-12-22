@@ -205,12 +205,12 @@ export function ProjectDetail({
         <div className="project-detail-main">
           {choiceCategories.length > 0 && (
             <Section title="نسخه انتخاب‌شده">
-              <div className="project-choice-list">
+              <div className="project-version-choice-list">
                 {choiceCategories.map((category) => {
                   const choice = choices.find((item) => item.categoryId === category.id)
                   const chosenHere = choice?.projectId === project.id
                   return (
-                    <div key={category.id} className="project-choice">
+                    <div key={category.id} className="project-version-choice">
                       <p className="project-choice-category">{category.name}</p>
                       {chosenHere && choice?.reason && <p className="project-text">{choice.reason}</p>}
                       {choice && !chosenHere && (

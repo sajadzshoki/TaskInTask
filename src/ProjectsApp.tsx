@@ -6,7 +6,15 @@ import type { Category, WorkspaceState } from './types'
 import { pickCategoryColor } from './categoryColors'
 import { useSession } from './components/SessionGate'
 import { useTheme } from './hooks/useTheme'
-import { getHashCategory, getProjectId, projectHref, projectsHref, replaceHashCategory } from './routing'
+import {
+  clearHashNewProject,
+  getHashCategory,
+  getHashNewProject,
+  getProjectId,
+  projectHref,
+  projectsHref,
+  replaceHashCategory,
+} from './routing'
 import { downloadFile } from './exportFiles'
 import { toPersianDigits } from './taskUtils'
 import { PROJECT_STATUS_OPTIONS } from './projectLabels'
@@ -91,6 +99,12 @@ export function ProjectsApp() {
   useEffect(() => {
     void load().then((ok) => setStatus(ok ? 'ready' : 'error'))
   }, [load])
+
+  useEffect(() => {
+    if (status !== 'ready' || projectId || !getHashNewProject(hash)) return
+    setForm({ project: null })
+    clearHashNewProject()
+  }, [status, projectId, hash])
 
   useEffect(() => {
     if (!projectId) {
